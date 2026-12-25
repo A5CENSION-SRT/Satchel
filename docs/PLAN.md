@@ -49,7 +49,7 @@
 
 **Quill backup**: export entries to a JSON file and import them again from settings. Importing adds entries, asks before replacing one with the same name, and rejects files it can't read without changing anything.
 
-**Emoji**: offline keyword search. Your most used come first, then the commonly used ones.
+**Emoji**: offline keyword search. The ones you use most move up, then come the commonly used ones, then all others. Rare emoji are always found too.
 
 **Shelf**: drag files and folders in at the top bar, and drag them out later. Holds links to files, not copies. It always opens in the middle of the top bar, under the clock, on the screen in use. It opens and closes smoothly, and the drop area lights up with an icon as a file comes close.
 

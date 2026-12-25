@@ -57,6 +57,10 @@
       <default>'eng'</default>
       <summary>Tesseract language used to read text from the screen</summary>
     </key>
+    <key name="emoji-usage" type="a{sd}">
+      <default>{}</default>
+      <summary>How much each emoji is used, with recent use counting more</summary>
+    </key>
     <key name="recent-emoji" type="as">
       <default>[]</default>
       <summary>Most recently used emoji, newest first</summary>
