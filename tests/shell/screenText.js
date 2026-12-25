@@ -96,11 +96,22 @@ export function run() {
         check(await capture === null, 'destroy() ends a pending selection');
         await waitFor(() => !global.stage.get_grab_actor(), 'the grab to end');
 
+        // Stands in for Tesseract and never finishes.
+        const bin = `${GLib.get_home_dir()}/bin`;
+        const started = `${bin}/started`;
+        GLib.mkdir(bin, 0o700);
+        GLib.file_set_contents(`${bin}/tesseract`, `#!/bin/sh\necho $$ > "${started}"\nexec sleep 60\n`);
+        GLib.chmod(`${bin}/tesseract`, 0o700);
+        GLib.setenv('PATH', `${bin}:${path}`, true);
         const second = new ScreenText({getLanguage: () => 'eng'});
         capture = second.capture();
         await select(x + 20, y + 60, x + width - 20, y + height - 20);
-        await sleep(300);
+        const readId = () => GLib.file_test(started, GLib.FileTest.EXISTS) &&
+            new TextDecoder().decode(GLib.file_get_contents(started)[1]).trim();
+        const id = await waitFor(readId, 'the recognition to start');
         second.destroy();
         check(await capture === null, 'destroy() ends a pending recognition');
+        await waitFor(() => !GLib.file_test(`/proc/${id}`, GLib.FileTest.EXISTS), 'the program to stop');
+        check(true, 'and stops the program');
     });
 }
