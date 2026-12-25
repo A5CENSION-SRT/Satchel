@@ -1,0 +1,67 @@
+window.shelf {
+    border-radius: 0 0 18px 18px;
+}
+
+.shelf .content {
+    padding: 12px;
+    transition: background-color 150ms;
+}
+
+.shelf .content.drop-target {
+    background-color: alpha(var(--accent-bg-color), 0.15);
+}
+
+.shelf .empty {
+    border: 2px dashed alpha(currentColor, 0.25);
+    border-radius: 12px;
+    padding: 24px;
+}
+
+.shelf .drop-target .empty {
+    border-color: var(--accent-color);
+    color: var(--accent-color);
+}
+
+.shelf .handle {
+    padding: 4px 12px 4px 8px;
+    border-radius: 99px;
+    background-color: alpha(currentColor, 0.08);
+}
+
+.shelf .handle:hover {
+    background-color: alpha(currentColor, 0.14);
+}
+
+.shelf .tile {
+    padding: 8px 6px;
+    border-radius: 12px;
+}
+
+.shelf .tile:hover {
+    background-color: alpha(currentColor, 0.07);
+}
+
+.shelf .tile.missing image,
+.shelf .tile.missing .caption:not(.error) {
+    opacity: 0.5;
+}
+
+.shelf .preview {
+    border-radius: 6px;
+}
+
+.shelf .remove {
+    min-width: 22px;
+    min-height: 22px;
+    padding: 0;
+    opacity: 0;
+    transition: opacity 120ms;
+}
+
+.shelf .remove image {
+    -gtk-icon-size: 12px;
+}
+
+.shelf .tile:hover .remove {
+    opacity: 1;
+}
