@@ -1107,8 +1107,11 @@ async function testIndicator({settings, calls, click, modalCount, Indicator, Pas
     });
     Main.panel.addToStatusArea('satchel-test', indicator);
     await sleep(100);
+    check(indicator.width === indicator.height, 'the highlight of the icon is a circle');
     stack.push('1');
     stack.push('2');
+    await sleep(50);
+    check(indicator.width > indicator.height, 'and gets longer for a number');
     indicator.menu.open();
     await sleep(100);
     await screenshot('menu');

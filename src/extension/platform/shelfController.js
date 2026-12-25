@@ -173,6 +173,7 @@ export class ShelfController {
 
     _createBadge() {
         this._badge = new PanelMenu.Button(0.5, _('Shelf'), true);
+        this._badge.add_style_class_name('satchel-indicator');
         this._badge.set({accessible_role: Atk.Role.PUSH_BUTTON, visible: false});
 
         const box = new St.BoxLayout();

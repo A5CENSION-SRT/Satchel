@@ -7,6 +7,21 @@
    content: icons are centred 24px from the left, text starts at 50px, and what
    is on the right is centred 16px from there. */
 
+/* The icons in the top bar, without the wide margins that menus have there. */
+#panel .panel-button.satchel-indicator {
+    -natural-hpadding: 8px;
+    -minimum-hpadding: 8px;
+}
+
+#panel .panel-button.satchel-indicator StBoxLayout {
+    spacing: 5px;
+}
+
+#panel .panel-button.satchel-indicator .system-status-icon {
+    padding: 0;
+    margin: 0;
+}
+
 .satchel-panel {
     padding: 0;
     border-width: 1px;
