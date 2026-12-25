@@ -17,6 +17,7 @@ drag signals -> ShelfController -> shelf/shelf.js (separate GTK 4 process)
 - GJS can't implement `Meta.SelectionSource.read_async()`, so a clip goes back on the clipboard in one format, offered under several names.
 - When an app exits, Mutter puts its text back on the clipboard without a password manager's secret mark.
 - Call `launcher.close()` after `Meta.WaylandClient.new_subprocess()`, or the window of a stopped client stays on screen.
+- GNOME Shell 50 depends on GnomeQR (`gi://GnomeQR`), whose `generate_qr_code_async()` makes QR codes off the main thread. Its error message repeats the text, so it must not be logged or shown.
 - `Main.inputMethod._cursorRect` holds the caret in stage coordinates. It is overwritten when a Shell entry takes focus, so read it *before* opening the popup. It is stale when `currentFocus` is null.
 - `global.backend.get_dnd()` emits `dnd-enter`, `dnd-position-change` and `dnd-leave` for client drags, outside the overview too.
 - A window started through `Meta.WaylandClient.new_subprocess()` can be identified with `owns_window()`, given `set_type(Meta.WindowType.DOCK)` and moved with `move_frame()`. It receives file drops and does not take focus.
@@ -77,9 +78,6 @@ Uses Gio and GLib only. All I/O is async.
 ### lib/actions.js
 - `export function actionsFor(clip)` -> `[{id, label, icon}]`; `export function applyAction(id, clip)` -> `{text}` to paste, `{text, copyOnly: true}` to copy, `{uri}` to open, or null when it does not apply.
 - Actions: open link, write email, call number, copy number without spaces, format JSON, upper/lower/title case, trim whitespace. `export function parseColor(text)` -> CSS colour string or null.
-
-### lib/qr.js
-- `export function encodeQr(text)` -> `{size, isDark(x, y)}`, without the quiet zone, or null when the text is too long. UTF-8 byte mode, smallest version that fits, error correction M where it fits and L otherwise.
 
 ### lib/backup.js
 - `export function exportQuills(quills)` -> JSON text, from `[{tag, text}]`; `export function parseQuills(json)` -> `[{tag, text}]`, or throws an error with a message fit to show.
