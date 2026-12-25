@@ -180,6 +180,8 @@ export class Paster {
             // Lets a pending paste() finish.
             this._wake();
         }
+        // Removes the virtual keyboard. It has no method for that, and would otherwise stay
+        // in the seat until garbage collection, every time the extension is turned off.
         this._keyboard.run_dispose();
         this._keyboard = null;
     }

@@ -92,9 +92,9 @@ export class ScreenText {
     }
 
     async _run(argv, input) {
+        // Its error messages go to the log of the Shell.
         const process = Gio.Subprocess.new(argv,
-            Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE |
-            Gio.SubprocessFlags.STDERR_SILENCE);
+            Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
         try {
             const [stdout] = await process.communicate_async(input, this._cancellable);
             return {ok: process.get_successful(), stdout};

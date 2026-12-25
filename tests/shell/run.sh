@@ -93,4 +93,13 @@ env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u GNOME_SETUP_DIS
 
 # The Shell exits cleanly even when a test failed, so go by its output.
 cat "$root/log"
-grep -q '^TEST done 0$' "$root/log" && ! grep -q 'JS ERROR' "$root/log"
+grep -q '^TEST done 0$' "$root/log" || exit 1
+# Errors count as well, except those of GNOME: the Shell misses the login service
+# here, and uses destroyed actors of its own while it shuts down.
+errors=$(sed '/Shutting down GNOME Shell/,$d' "$root/log" |
+    grep -E 'JS ERROR|(Gjs|St|Clutter|Cogl|GLib-GObject|libmutter|GNOME Shell)-CRITICAL' |
+    grep -vE 'gst-plugin-scanner|org\.freedesktop\.login1|org\.gnome\.Shell\.PerfHelper') || true
+if [ -n "$errors" ]; then
+    printf 'run.sh: errors in the log:\n%s\n' "$errors"
+    exit 1
+fi

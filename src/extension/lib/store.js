@@ -571,7 +571,8 @@ export class Store {
             const [format, width, height] = await GdkPixbuf.Pixbuf.get_file_info_async(
                 this._files.blobPath(blob), null);
             return format ? {width, height} : {};
-        } catch {
+        } catch (e) {
+            console.warn(`Satchel: the size of an image could not be read: ${e.message}`);
             return {};
         }
     }

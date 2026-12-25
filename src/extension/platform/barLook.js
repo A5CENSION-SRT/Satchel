@@ -41,7 +41,8 @@ async function pickReadableColor(monitor, dark) {
         const byLuminance = picked.map(([color]) => toRgb(color))
             .sort((a, b) => getLuminance(a) - getLuminance(b));
         return dark ? byLuminance[0] : byLuminance.at(-1);
-    } catch {
+    } catch (e) {
+        console.warn(`Satchel: the colour of the top bar could not be read: ${e.message}`);
         return null;
     }
 }

@@ -142,6 +142,7 @@ export default class SatchelExtension extends Extension {
             onClip: clip => this._record(clip).catch(e => {
                 // The message could have a part of what was copied.
                 console.error(`Satchel: a copy could not be saved (${e.name})`);
+                tell(_('A copy could not be saved'));
             }),
             isPaused: () => this._settings.get_boolean('private-mode'),
             maxBytes: this._settings.get_int('max-clip-size') * 1024 * 1024,

@@ -191,7 +191,9 @@ export class ClipboardMonitor {
             // One more byte tells a transfer that was cut off from a complete one.
             await this._selection.transfer_async(
                 CLIPBOARD, mime, limit + 1, output, cancellable);
-        } catch {
+        } catch (e) {
+            if (!cancellable?.is_cancelled())
+                console.warn(`Satchel: a copy could not be read as ${mime}: ${e.message}`);
             return null;
         }
         // steal_as_bytes() needs a closed stream.
