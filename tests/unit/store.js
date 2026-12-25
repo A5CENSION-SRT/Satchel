@@ -77,6 +77,7 @@ await run({
             ['/tmp/a\n/tmp/b', ['text/uri-list'], 'files'],
             ['https://a.org', ['text/uri-list'], 'link'],
             ['', ['image/png'], 'image'],
+            [' \n', ['image/png'], 'image'],
             ['cells', ['image/png'], 'text'],
             ['me.too+x@mail.example.org', [], 'email'],
             [' ünal@bücher.example ', [], 'email'],
@@ -101,7 +102,7 @@ await run({
         await store.flush();
 
         const again = await open(dir);
-        equal(again.clips, store.clips, 'clips');
+        equal([again.clips, again.isDamaged], [store.clips, false], 'clips');
         equal(again.clips[0].id, quill.id, 'pinned first');
         const formats = await again.readFormats(again.clips[2].id);
         equal(formats.map(({mime, bytes: b}) => [mime, decode(b)]),
@@ -190,6 +191,11 @@ await run({
         equal(texts(store), ['new'], 'merged with an equal clip');
         store.setText(clip.id, '');
         equal(clip.text, 'new', 'never empty');
+        const picture = await store.add(image('PNG'));
+        store.setText(picture.id, 'text');
+        equal(store.get(picture.id).kind, 'image', 'an image has none');
+        await store.flush();
+        equal(blobs(dirOf(store)).length, 1, 'the old formats are deleted');
     },
 
     async 'gives one value several names'() {
@@ -424,8 +430,14 @@ await run({
         await store.addQuill('iban', 'v2');
         store.setText(store.quillNamed('iban').id, 'v3');
         store.undo();
-        equal(store.clips.map(({tag, pinned, text}) => [tag, pinned, text]),
-            [['iban', true, 'v1'], ['', false, 'v3']], 'v3 goes to the history');
+        equal(store.clips.map(({tag, pinned, note, text}) => [tag, pinned, note, text]),
+            [['iban', true, false, 'v1'], ['', false, false, 'v3']], 'v3 goes to the history');
+
+        const note = await store.addNote('milk');
+        store.remove(note.id);
+        await store.addNote('milk');
+        store.undo();
+        equal(texts(store).filter(text => text === 'milk').length, 1, 'a note made again is not doubled');
     },
 
     async 'loads the rest when a part is damaged'() {
@@ -456,6 +468,23 @@ await run({
         await store.add(plain('x'));
         await store.flush();
         equal(blobs(dir), [], 'no files');
+    },
+
+    async 'saves the newest text when it changes during a save'() {
+        const store = await open();
+        const {id} = await store.add(plain('old '.repeat(10_000)));
+        const writing = store._files.writeBlob.bind(store._files);
+        store._files.writeBlob = async data => {
+            store._files.writeBlob = writing;
+            const blob = await writing(data);
+            store.setText(id, 'new '.repeat(10_000));
+            return blob;
+        };
+        await store.flush();
+        await store.flush();
+        const again = await open(dirOf(store));
+        ok(again.get(id).text.startsWith('new'), 'not the one that was being written');
+        equal(blobs(dirOf(store)).length, 1, 'and the old file is gone');
     },
 
     async 'keeps long texts out of the index'() {
@@ -515,6 +544,81 @@ await run({
         equal(store._tidyId, 0, 'no timer left');
     },
 
+    async 'reports and saves every kind of change'() {
+        const id = (store, text) => store.clips.find(clip => clip.text === text).id;
+        const changes = {
+            pin: store => store.setPinned(id(store, 'a'), true),
+            unpin: store => store.setPinned(id(store, 'pinned'), false),
+            name: store => store.setTag(id(store, 'a'), 'name'),
+            edit: store => store.setText(id(store, 'a'), 'edited'),
+            move: store => store.move(id(store, 'a'), 1),
+            use: store => store.touch(id(store, 'b')),
+            remove: store => store.remove(id(store, 'a'), id(store, 'b')),
+            clear: store => store.clearUnpinned(),
+            limit: store => store.setHistoryLimit(1),
+            age: store => {
+                store.get(id(store, 'b')).used = 0;
+                store.setAutoClearDays(1);
+            },
+            note: store => store.addNote('note'),
+            quill: store => store.addQuill('quill', 'value'),
+            undo: store => store.undo(),
+        };
+        for (const [name, change] of Object.entries(changes)) {
+            const store = await open();
+            for (const text of ['c', 'b', 'a', 'pinned'])
+                await store.add(plain(text));
+            store.setPinned(id(store, 'pinned'), true);
+            if (name === 'undo')
+                store.remove(id(store, 'a'));
+            await store.flush();
+            const before = JSON.stringify(store.clips);
+            let calls = 0;
+            store.connect(() => calls++);
+            await change(store);
+            ok(JSON.stringify(store.clips) !== before, `${name} changes something`);
+            ok(calls > 0, `${name} is reported`);
+            await store.flush();
+            equal((await open(dirOf(store))).clips, store.clips, `${name} is saved`);
+        }
+    },
+
+    async 'ignores a clip that is not there any more'() {
+        const store = await open();
+        const {id} = await store.add(plain('a'));
+        await store.flush();
+        let calls = 0;
+        store.connect(() => calls++);
+        for (const change of ['setPinned', 'setTag', 'setText', 'move', 'touch', 'remove'])
+            store[change]('gone', 1);
+        store.setPinned(id, false);
+        store.setText(id, 'a');
+        store.move(id, 3);
+        store.setHistoryLimit(50);
+        equal([calls, texts(store)], [0, ['a']], 'nothing happens');
+        store.destroy();
+        store.setTag(id, 'late');
+        equal(calls, 0, 'and nothing is reported after the end');
+    },
+
+    async 'tells large images apart by all of their data'() {
+        const store = await open();
+        const large = 'x'.repeat(2.5 * 1024 * 1024);
+        for (const end of ['1', '2', '1'])
+            await store.add(image(large + end));
+        equal(store.clips.length, 2, 'the same start is not enough');
+    },
+
+    async 'pins whatever has a name or is a note'() {
+        const dir = newDir();
+        GLib.mkdir_with_parents(dir, 0o700);
+        const entry = (id, more) => ({id, kind: 'text', text: id, hash: id, formats: [], ...more});
+        writeIndex(dir, [entry('plain'), entry('pinned', {pinned: true}),
+            entry('named', {tag: 'x'}), entry('note', {note: true})]);
+        equal((await open(dir)).clips.map(({id, pinned}) => [id, pinned]),
+            [['pinned', true], ['named', true], ['note', true], ['plain', false]], 'pins');
+    },
+
     async 'reports changes'() {
         const store = await open();
         let calls = 0;
@@ -543,6 +647,7 @@ await run({
         await adding;
         equal(texts(again), ['late'], 'clip');
         equal(blobs(dir).length, 1, 'blob');
+        equal([store._saveId, store._tidyId], [0, 0], 'no timer is left');
     },
 
     async 'saves again after a failed save'() {
@@ -606,6 +711,8 @@ await run({
 
         const unloaded = new Store({dir});
         await fails(unloaded.add(plain('x')), 'add is refused');
+        await fails(unloaded.addQuill('name', 'x'), 'addQuill too');
+        await fails(unloaded.addNote('x'), 'and addNote');
         unloaded.clearUnpinned();
         unloaded.destroy();
         const loading = new Store({dir});

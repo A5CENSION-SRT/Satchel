@@ -51,16 +51,17 @@ async function stopClient() {
     await sleep(300);
 }
 
-// Offers its value both as the text and as the password manager's mark.
-const MarkedSource = GObject.registerClass(
-class MarkedSource extends Meta.SelectionSourceMemory {
-    constructor(value) {
+// Offers its value both as the text and under another name.
+const DoubleSource = GObject.registerClass(
+class DoubleSource extends Meta.SelectionSourceMemory {
+    constructor(value, mime) {
         super();
         this._value = value;
+        this._mime = mime;
     }
 
     vfunc_get_mimetypes() {
-        return [TEXT, 'x-kde-passwordManagerHint'];
+        return [TEXT, this._mime];
     }
 
     vfunc_read_finish() {
@@ -145,9 +146,17 @@ export function run() {
         await waitFor(() => clips.length > 0, 'the image');
         check(clips.length === 1, 'an image copied by the Shell is recorded');
 
+        // Otherwise pasting from the history would move the files, maybe days later.
+        clips.length = 0;
+        selection.set_owner(CLIPBOARD, new DoubleSource(
+            'cut\nfile:///tmp/cut%20me', 'x-special/gnome-copied-files'));
+        await waitFor(() => clips.length > 0, 'the files');
+        check(string(clips[0].formats[1].bytes) === 'copy\nfile:///tmp/cut%20me',
+            'files that were cut are kept as copied');
+
         for (const [value, count] of [['secret', 0], ['public', 1]]) {
             clips.length = 0;
-            selection.set_owner(CLIPBOARD, new MarkedSource(value));
+            selection.set_owner(CLIPBOARD, new DoubleSource(value, 'x-kde-passwordManagerHint'));
             await sleep(600);
             check(clips.length === count, `a copy marked "${value}" gives ${count} clips`);
         }

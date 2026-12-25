@@ -11,6 +11,14 @@ await run({
             ['a', 'b', 'a', null], 'order');
     },
 
+    'can be emptied'() {
+        const stack = new PasteStack();
+        equal([stack.collecting, stack.ids], [false, []], 'at first');
+        ['a', 'b'].forEach(id => stack.push(id));
+        stack.clear();
+        equal([stack.ids, stack.next()], [[], null], 'nothing is left');
+    },
+
     'reports changes until disconnected'() {
         const stack = new PasteStack();
         let calls = 0;
