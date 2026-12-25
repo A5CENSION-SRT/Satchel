@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Gio from 'gi://Gio';
-import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
+import {decode, encode} from '../lib/clipFiles.js';
 import {pathOf} from '../lib/content.js';
 
 Gio._promisify(Meta.Selection.prototype, 'transfer_async', 'transfer_finish');
 
 const CLIPBOARD = Meta.SelectionType.SELECTION_CLIPBOARD;
 
-// Names under which apps offer and expect UTF-8 text, best first. A clip
-// stores text once, under the first name.
+// Names for UTF-8 text, best first. A clip stores text once, under the first one.
 const TEXT_MIMES = ['text/plain;charset=utf-8', 'UTF8_STRING', 'text/plain', 'TEXT', 'STRING'];
 const READABLE_TEXT_MIMES = TEXT_MIMES.slice(0, 3);
 const IMAGE_MIMES = [
@@ -27,9 +26,8 @@ const FILE_MIMES = [URI_LIST_MIME, COPIED_FILES_MIME];
 // Set to "secret" by KeePassXC, KDE and other password managers.
 const SECRET_MIME = 'x-kde-passwordManagerHint';
 
-// GJS cannot implement read_async(), because it takes a callback, and
-// read_finish() is not told which type was asked for. So a source written in
-// GJS can offer one content under several names, but not several contents.
+// GJS cannot implement read_async(), and read_finish() is not told the type. So a
+// source offers one content under several names.
 const ClipSource = GObject.registerClass(
 class ClipSource extends Meta.SelectionSourceMemory {
     constructor(mimes, bytes) {
@@ -47,21 +45,12 @@ class ClipSource extends Meta.SelectionSourceMemory {
     }
 });
 
-// The one format that is useful in most apps.
 function pickFormat(formats) {
     const find = test => formats.find(({mime}) => test(mime));
     return find(mime => mime === URI_LIST_MIME) ??
         find(mime => TEXT_MIMES.includes(mime)) ??
         find(mime => mime.startsWith('image/')) ??
         formats[0];
-}
-
-function decode(bytes) {
-    return new TextDecoder().decode(bytes.toArray());
-}
-
-function encode(text) {
-    return new GLib.Bytes(new TextEncoder().encode(text));
 }
 
 function createSource(mime, bytes) {
@@ -73,14 +62,14 @@ function createSource(mime, bytes) {
     return new ClipSource([mime], bytes);
 }
 
-// Files that were cut must not be moved when they are pasted from the history.
+// Pasting files that were cut from the history must not move them.
 function asCopied({mime, bytes}) {
     if (mime !== COPIED_FILES_MIME)
         return {mime, bytes};
     return {mime, bytes: encode(decode(bytes).replace(/^cut\b/, 'copy'))};
 }
 
-// One path per line, or null when the list is not only local files.
+// Null when the list is not only local files.
 function pathsFromUriList(bytes) {
     const paths = decode(bytes).split(/\r?\n/)
         .filter(line => line && !line.startsWith('#'))
@@ -89,7 +78,6 @@ function pathsFromUriList(bytes) {
 }
 
 export class ClipboardMonitor {
-    // maxBytes can be changed later.
     constructor({onClip, isPaused, maxBytes}) {
         this._onClip = onClip;
         this._isPaused = isPaused;
@@ -98,9 +86,8 @@ export class ClipboardMonitor {
         this._cancellable = null;
         this._ownSource = null;
         this._app = '';
-        this._ownerLeft = false;
-        // Whether the current copy may be recorded and has not been read yet.
-        this._unread = false;
+        this._hasOwnerLeft = false;
+        this._isUnread = false;
 
         this._selection = global.display.get_selection();
         this._ownerChangedId = this._selection.connect('owner-changed',
@@ -117,27 +104,26 @@ export class ClipboardMonitor {
     }
 
     _onOwnerChanged(source) {
-        // When an app exits or clears its selection, Mutter puts the text back
-        // on the clipboard at once, without a password manager's secret mark.
-        // That is not a new copy: what was decided about the original holds.
+        // When an app exits, Mutter puts its text back without a password manager's secret
+        // mark. That is not a new copy, so the decision about the original holds.
         if (!source) {
-            this._ownerLeft = true;
-            Promise.resolve().then(() => (this._ownerLeft = false));
+            this._hasOwnerLeft = true;
+            Promise.resolve().then(() => (this._hasOwnerLeft = false));
             return;
         }
-        const isRestored = this._ownerLeft && source instanceof Meta.SelectionSourceMemory;
-        this._ownerLeft = false;
+        const isRestored = this._hasOwnerLeft && source instanceof Meta.SelectionSourceMemory;
+        this._hasOwnerLeft = false;
 
         this._cancellable?.cancel();
         this._cancellable = null;
 
         if (isRestored) {
-            if (this._unread)
+            if (this._isUnread)
                 this._capture(source.get_mimetypes());
             return;
         }
 
-        this._unread = false;
+        this._isUnread = false;
         if (source === this._ownSource)
             return;
         this._ownSource = null;
@@ -148,7 +134,7 @@ export class ClipboardMonitor {
         this._app = Shell.WindowTracker.get_default().focus_app?.get_name() ?? '';
 
         const mimes = source.get_mimetypes();
-        this._unread = !mimes.includes(SECRET_MIME);
+        this._isUnread = !mimes.includes(SECRET_MIME);
         this._capture(mimes);
     }
 
@@ -187,28 +173,28 @@ export class ClipboardMonitor {
         // The app may have exited; Mutter's copy of the text can come next.
         if (formats.length === 0)
             return;
-        this._unread = false;
+        this._isUnread = false;
 
         const bytesOf = mime => formats.find(format => format.mime === mime)?.bytes;
-        const uris = bytesOf(URI_LIST_MIME);
-        const plain = bytesOf(TEXT_MIMES[0]);
-        const text = (uris && pathsFromUriList(uris)) ?? (plain ? decode(plain) : '');
+        const uriListBytes = bytesOf(URI_LIST_MIME);
+        const plainBytes = bytesOf(TEXT_MIMES[0]);
+        const text = (uriListBytes && pathsFromUriList(uriListBytes)) ??
+            (plainBytes ? decode(plainBytes) : '');
         if (text || formats.some(({mime}) => mime.startsWith('image/')))
             this._onClip({text, formats: formats.map(asCopied), app: this._app});
     }
 
-    // Returns null when the data is too large or the app does not deliver it.
+    // Null when it is too large or the app does not deliver it.
     async _read(mime, limit, cancellable) {
         const output = Gio.MemoryOutputStream.new_resizable();
         try {
-            // A transfer stops silently at the given size; one more byte tells
-            // a cut-off transfer from a complete one.
+            // One more byte tells a transfer that was cut off from a complete one.
             await this._selection.transfer_async(
                 CLIPBOARD, mime, limit + 1, output, cancellable);
         } catch {
             return null;
         }
-        // steal_as_bytes() needs a closed stream; this one is only memory.
+        // steal_as_bytes() needs a closed stream.
         output.close(null);
         const bytes = output.steal_as_bytes();
         return bytes.get_size() > limit ? null : bytes;

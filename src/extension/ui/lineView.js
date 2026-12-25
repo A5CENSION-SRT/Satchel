@@ -5,18 +5,15 @@ import St from 'gi://St';
 
 import {SCROLLING, SOFTLY, moving} from '../platform/motion.js';
 
-// Lines that are kept above and below those in view.
 const MARGIN = 2;
-// As in stylesheet.css, where the edges fade out.
-const FADE = 16;
+const EDGE_FADE = 16;
 
-// A scrolling column in which only the lines in view exist, however many there
-// are. Their heights are known, so every line has its place from the start.
+// A scrolling column that builds only the lines in view. Heights are known, so every
+// line has its place from the start.
 //
-// `create(line)` returns an object with the `actor` of a line. `getSignature(line)`
-// returns a string: a line that exists is used again for one with the same
-// signature. `onPlaced(built, line)` follows in both cases. `getKey(line)` says
-// which line of the contents before it is, if any.
+// `create(line)` returns an object with the `actor` of a line. Lines with the spares
+// `getSignature(line)` string reuse each other. `onPlaced(built, line)` follows each
+// placement. `getKey(line)` finds the line of the previous contents, if any.
 export class LineView {
     constructor({create, getSignature, getKey, onPlaced}) {
         this._create = create;
@@ -27,13 +24,11 @@ export class LineView {
         this._tops = [0];
         // Line number -> what create() returned.
         this._built = new Map();
-        // Signature -> lines of the contents before, until they are used again.
+        // Signature -> lines set aside until they are used again.
         this._spare = new Map();
         // Key -> where a line was before, while lines move to new places.
         this._oldTops = new Map();
-        // Only lines in view are built at first, the margin follows in tidy().
         this._margin = 0;
-        // This line exists even when it is out of view.
         this._kept = -1;
 
         this._canvas = new St.Widget({layout_manager: new Clutter.FixedLayout()});
@@ -51,30 +46,27 @@ export class LineView {
         this._adjustment.connect('notify::value', () => this._build());
     }
 
-    // The width of a line and the most height there can be, in stage pixels.
     setSize(width, height) {
         this._width = width;
         this._height = height;
     }
 
-    // Lines are objects with a `height`. To be followed by reveal(), which builds
-    // what is in view. With `moves`, lines slide there from where they were.
-    setLines(lines, moves = false) {
+    // Call reveal() after this. With `shouldMove`, lines slide from where they were.
+    setLines(lines, shouldMove = false) {
         this._destroySpare();
         this._margin = 0;
         this._oldTops.clear();
-        if (moves) {
+        if (shouldMove) {
             this._lines.forEach((line, number) =>
                 this._oldTops.set(this._getKey(line), this._tops[number]));
-            // Some can still be on their way.
             for (const [number, {actor}] of this._built) {
                 this._oldTops.set(this._getKey(this._lines[number]), actor.y + actor.translation_y);
             }
         }
         for (const built of this._built.values()) {
-            const same = this._spare.get(built.signature);
-            if (same)
-                same.push(built);
+            const spares = this._spare.get(built.signature);
+            if (spares)
+                spares.push(built);
             else
                 this._spare.set(built.signature, [built]);
         }
@@ -86,33 +78,29 @@ export class LineView {
             this._tops.push(this._tops.at(-1) + height);
         const total = this._tops.at(-1);
         this._canvas.set_size(this._width, total);
-        // An actor with a fixed size only passes on its first change in a frame.
+        // An actor of a fixed size reports only its first change in a frame.
         this._canvas.get_parent().queue_relayout();
-        // Otherwise the last contents would limit where this one can scroll to.
+        // The old length would limit how far this one can scroll.
         this._adjustment.remove_transition('value');
         this._adjustment.upper = Math.max(total, this._page);
     }
 
-    // Makes sure that a line exists and can be seen.
-    reveal(number, animate) {
+    reveal(number, shouldAnimate) {
         this._kept = number;
-        if (animate)
+        if (shouldAnimate)
             this._margin = MARGIN;
         const goal = this._findGoal(number);
-        if (goal !== this._goal && animate)
+        if (goal !== this._goal && shouldAnimate)
             this._adjustment.ease(goal, moving(SCROLLING));
         else if (goal !== this._goal)
             this._adjustment.value = goal;
-        // Lines at the goal have to be there for the first frame.
         this._build();
     }
 
-    // Makes a line stay when it is scrolled out of view.
     keep(number) {
         this._kept = number;
     }
 
-    // What create() returned for a line, if it exists.
     get(number) {
         return this._built.get(number);
     }
@@ -121,12 +109,10 @@ export class LineView {
         return [...this._built.values()];
     }
 
-    // Takes away the lines that were not used again. Destroying them is slow, so
-    // that waits for tidy() or the next change.
+    // Destroying spare lines is slow, so that waits for tidy() or the next change.
     hideSpare() {
-        for (const same of this._spare.values())
-            same.forEach(({actor}) => actor.hide());
-        // Lines that come into view later are where they belong.
+        for (const spares of this._spare.values())
+            spares.forEach(({actor}) => actor.hide());
         this._oldTops.clear();
     }
 
@@ -138,12 +124,11 @@ export class LineView {
     }
 
     _destroySpare() {
-        for (const same of this._spare.values())
-            same.forEach(({actor}) => actor.destroy());
+        for (const spares of this._spare.values())
+            spares.forEach(({actor}) => actor.destroy());
         this._spare.clear();
     }
 
-    // Destroys the lines for which `matches` is true, until they are needed again.
     destroyLines(matches) {
         for (const [number, built] of this._built) {
             if (matches(built)) {
@@ -153,19 +138,16 @@ export class LineView {
         }
     }
 
-    // Goes to the start at once.
     rewind() {
         this._adjustment.remove_transition('value');
         this._adjustment.value = 0;
     }
 
-    // The middle of a line on the stage, once scrolling has ended.
     getMiddle(number) {
         const [, y] = this.actor.get_transformed_position();
         return y - this._goal + (this._tops[number] + this._tops[number + 1]) / 2;
     }
 
-    // Measures an actor as it would be in here.
     measure(actor) {
         this._canvas.add_child(actor);
         const [, height] = actor.get_preferred_height(-1);
@@ -177,14 +159,13 @@ export class LineView {
         return Math.min(this._adjustment.page_size || this._height, this._height);
     }
 
-    // Where scrolling is going to end.
     get _goal() {
         const transition = this._adjustment.get_transition('value');
         return transition ? transition.interval.peek_final_value() : this._adjustment.value;
     }
 
     _findGoal(number) {
-        const fade = FADE * St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const fade = EDGE_FADE * St.ThemeContext.get_for_stage(global.stage).scale_factor;
         const top = this._tops[number] - fade;
         const bottom = this._tops[number + 1] + fade;
         const last = Math.max(0, this._tops.at(-1) - this._page);
@@ -192,7 +173,6 @@ export class LineView {
         return Math.max(0, Math.min(Math.max(goal, bottom - this._page), top, last));
     }
 
-    // Creates the lines around the view and destroys all others.
     _build() {
         const {value} = this._adjustment;
         const wanted = new Set();
@@ -228,7 +208,7 @@ export class LineView {
             this._canvas.add_child(built.actor);
         }
         const top = this._tops[number];
-        // It can come from the spare ones, which are hidden.
+        // Spare lines are hidden.
         built.actor.show();
         built.actor.set_position(0, top);
         built.actor.set_size(this._width, line.height);
@@ -237,8 +217,7 @@ export class LineView {
         this._onPlaced(built, line);
     }
 
-    // Lets a line slide from its old place, or fade in when it is new among others
-    // that do so.
+    // Slides a line from its old place, or fades it in when it is new.
     _moveFrom(oldTop, actor, top) {
         const isMoving = this._oldTops.size > 0;
         actor.remove_transition('translation-y');
@@ -255,7 +234,7 @@ export class LineView {
         }
     }
 
-    // The number of the line at a height, by halving.
+    // A binary search.
     _findLine(y) {
         let low = 0;
         let high = this._lines.length;

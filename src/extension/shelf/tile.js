@@ -14,18 +14,43 @@ Gio._promisify(Gio.File.prototype, 'query_info_async');
 Gio._promisify(Gio.File.prototype, 'read_async');
 Gio._promisify(GdkPixbuf.Pixbuf, 'new_from_stream_at_scale_async', 'new_from_stream_finish');
 
-const WIDTH = 101;
+const TILE_WIDTH = 101;
 const PREVIEW_SIZE = 64;
 const ATTRIBUTES = 'standard::display-name,standard::icon,standard::content-type,thumbnail::path';
 
-// One file, folder or link on the shelf.
 export const Tile = GObject.registerClass(
 class SatchelShelfTile extends Gtk.FlowBoxChild {
     constructor({uri, _, onClick, onOpen, onRemove}) {
-        super({css_classes: ['tile'], width_request: WIDTH});
+        super({css_classes: ['tile'], width_request: TILE_WIDTH});
         this.uri = uri;
-        this.missing = false;
+        this.isMissing = false;
 
+        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 4});
+        box.append(this._createPreview());
+        this._appendLabels(box, _);
+        this._removeButton = this._createRemoveButton(_('Remove from Shelf'), onRemove);
+
+        this.child = new Gtk.Overlay({child: box});
+        this.child.add_overlay(this._removeButton);
+        this.child.add_overlay(new Gtk.Image({
+            icon_name: 'object-select-symbolic',
+            halign: Gtk.Align.START,
+            valign: Gtk.Align.START,
+            can_target: false,
+            css_classes: ['check'],
+        }));
+
+        // Without a modifier key, as keys go to the app behind the shelf.
+        this.clickGesture = new Gtk.GestureClick();
+        this.clickGesture.connect('released', (_gesture, presses) => {
+            onClick();
+            if (presses === 2)
+                onOpen();
+        });
+        this.add_controller(this.clickGesture);
+    }
+
+    _createPreview() {
         this._icon = new Gtk.Image({pixel_size: 48});
         this._picture = new Gtk.Picture({
             css_classes: ['preview'],
@@ -37,7 +62,10 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
         this._preview = new Gtk.Stack({height_request: PREVIEW_SIZE});
         this._preview.add_child(this._icon);
         this._preview.add_child(this._picture);
+        return this._preview;
+    }
 
+    _appendLabels(box, _) {
         this._name = new Gtk.Label({
             ellipsize: Pango.EllipsizeMode.MIDDLE,
             wrap: true,
@@ -53,42 +81,22 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
             visible: false,
             css_classes: ['caption', 'error'],
         });
-
-        const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 4});
-        box.append(this._preview);
         box.append(this._name);
         box.append(this._note);
+    }
 
-        this._removeButton = new Gtk.Button({
+    _createRemoveButton(tooltip, onRemove) {
+        const button = new Gtk.Button({
             icon_name: 'window-close-symbolic',
-            tooltip_text: _('Remove from Shelf'),
+            tooltip_text: tooltip,
             halign: Gtk.Align.END,
             valign: Gtk.Align.START,
-            // Delete does the same from the keyboard.
+            // Delete does the same.
             focusable: false,
             css_classes: ['remove', 'circular', 'osd'],
         });
-        this._removeButton.connect('clicked', onRemove);
-
-        this.child = new Gtk.Overlay({child: box});
-        this.child.add_overlay(this._removeButton);
-        this.child.add_overlay(new Gtk.Image({
-            icon_name: 'object-select-symbolic',
-            halign: Gtk.Align.START,
-            valign: Gtk.Align.START,
-            can_target: false,
-            css_classes: ['check'],
-        }));
-
-        // Each click adds or takes away one item, without a key to hold: the keys
-        // go to the app behind the shelf. A second click opens the item instead.
-        this.click = new Gtk.GestureClick();
-        this.click.connect('released', (_click, presses) => {
-            onClick();
-            if (presses === 2)
-                onOpen();
-        });
-        this.add_controller(this.click);
+        button.connect('clicked', onRemove);
+        return button;
     }
 
     isOnRemoveButton(x, y) {
@@ -96,7 +104,6 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
         return widget === this._removeButton || Boolean(widget?.is_ancestor(this._removeButton));
     }
 
-    // Reads the name, icon and preview again; the file may have changed or gone.
     async refresh() {
         const file = Gio.File.new_for_uri(this.uri);
         if (isLink(this.uri)) {
@@ -115,10 +122,10 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
             // Deleted, moved, or on a drive that is not mounted.
         }
 
-        this.missing = info === null;
-        this._note.visible = this.missing;
+        this.isMissing = info === null;
+        this._note.visible = this.isMissing;
         this._name.label = info?.get_display_name() ?? file.get_basename();
-        if (this.missing) {
+        if (this.isMissing) {
             this.add_css_class('missing');
             const [type] = Gio.content_type_guess(file.get_basename(), null);
             this._icon.gicon = Gio.content_type_get_icon(type);
@@ -147,7 +154,6 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
                 pixbuf.width / this.scale_factor, pixbuf.height / this.scale_factor);
             this._preview.visible_child = this._picture;
         } catch {
-            // The icon stays when an image cannot be decoded.
         }
     }
 });

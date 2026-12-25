@@ -9,8 +9,7 @@ import {getXkbInfo} from 'resource:///org/gnome/shell/misc/keyboardManager.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {getInputSourceManager} from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 
-// Window classes (X11) and app IDs (Wayland) of terminals, in lower case.
-// There Ctrl+V is a control character and Ctrl+Shift+V pastes.
+// Window classes and app IDs in lower case. They paste with Ctrl+Shift+V.
 const TERMINALS = new Set([
     'alacritty',
     'com.gexperts.tilix',
@@ -37,7 +36,7 @@ const HELD_MODIFIERS = Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CO
 // Wayland limits a message to 4096 bytes, so longer text cannot be committed.
 const MAX_COMMIT_BYTES = 2000;
 
-// Linux key code of the key that is V on a QWERTY keyboard.
+// Linux code of the V key on a QWERTY keyboard.
 const KEY_V = 47;
 
 const POLL_MS = 5;
@@ -59,7 +58,6 @@ function isPasswordField() {
         (hints & (IBus.InputHints.HIDDEN_TEXT | IBus.InputHints.PRIVATE)) !== 0;
 }
 
-// Whether the active keyboard layout is one for a language in Latin script.
 function hasLatinLayout() {
     const source = getInputSourceManager().currentSource;
     if (!source)
@@ -79,8 +77,7 @@ export class Paster {
         this._destroyed = false;
     }
 
-    // One paste at a time, so that quick pastes from the stack keep their order.
-    // Resolves to whether the clip was pasted, and not only put on the clipboard.
+    // One at a time, to keep their order. Resolves to false when it was only copied.
     paste(clip) {
         const result = this._queue.then(() => this._paste(clip));
         this._queue = result.catch(() => {});
@@ -91,10 +88,10 @@ export class Paster {
         if (this._destroyed)
             return false;
 
-        const onlyText = formats.every(({mime}) => mime.startsWith('text/plain'));
-        const asText = onlyText || (plain && text);
+        const isOnlyText = formats.every(({mime}) => mime.startsWith('text/plain'));
+        const isPastedAsText = isOnlyText || (plain && text);
         const bytes = new TextEncoder().encode(text);
-        await this._monitor.setClip(asText
+        await this._monitor.setClip(isPastedAsText
             ? [{mime: 'text/plain;charset=utf-8', bytes: new GLib.Bytes(bytes)}]
             : formats);
         if (clipboardOnly)
@@ -105,23 +102,21 @@ export class Paster {
             !global.display.focus_window)
             return false;
 
-        // Without a reported text field the app is sent keys. It may have one
-        // all the same, or take a paste without one, like a file manager.
+        // Some apps take a paste without a text field, or never report one.
         const hasTextFocus = await this._waitUntil(
             () => Main.inputMethod.currentFocus, TEXT_FOCUS_TIMEOUT_MS);
         if (this._destroyed)
             return false;
 
-        const singleLine = !/[\x00-\x1f\x7f\u0085\u2028\u2029]/.test(text);
-        if (hasTextFocus && asText && singleLine && bytes.length <= MAX_COMMIT_BYTES &&
+        const isSingleLine = !/[\x00-\x1f\x7f\u0085\u2028\u2029]/.test(text);
+        if (hasTextFocus && isPastedAsText && isSingleLine && bytes.length <= MAX_COMMIT_BYTES &&
             !isPasswordField()) {
             Main.inputMethod.commit(text);
             return true;
         }
 
-        // Super or Shift can still be down from the shortcut that led here, and
-        // would turn Ctrl+V into something else. A virtual keyboard cannot
-        // release another keyboard's keys.
+        // Keys still held from the shortcut would change Ctrl+V, and a virtual keyboard cannot
+        // release another one's.
         if (!await this._waitUntil(
             () => (global.get_pointer()[2] & HELD_MODIFIERS) === 0, MODIFIER_TIMEOUT_MS))
             return false;
@@ -139,14 +134,13 @@ export class Paster {
         const modifiers = [Clutter.KEY_Control_L];
         if (withShift)
             modifiers.push(Clutter.KEY_Shift_L);
-        // A Russian layout, for example, has no key that types "v". There apps
-        // go by the key's position, which on a Latin layout can be another one.
-        const latin = hasLatinLayout();
+        // A Russian layout, for example, has no "v", so apps go by the position of the key.
+        const isLatin = hasLatinLayout();
         const {PRESSED, RELEASED} = Clutter.KeyState;
         const time = GLib.get_monotonic_time();
         const notifyModifiers = state => modifiers.forEach(
             keyval => this._keyboard.notify_keyval(time, keyval, state));
-        const notifyV = state => latin
+        const notifyV = state => isLatin
             ? this._keyboard.notify_keyval(time, Clutter.KEY_v, state)
             : this._keyboard.notify_key(time, KEY_V, state);
 
@@ -156,7 +150,6 @@ export class Paster {
         notifyModifiers(RELEASED);
     }
 
-    // Returns false when the time is up or the paster is destroyed.
     async _waitUntil(condition, timeout) {
         const end = GLib.get_monotonic_time() + timeout * 1000;
         while (!this._destroyed) {
@@ -184,10 +177,9 @@ export class Paster {
         if (this._timeoutId) {
             GLib.source_remove(this._timeoutId);
             this._timeoutId = 0;
-            // Lets a pending paste() finish instead of waiting for ever.
+            // Lets a pending paste() finish.
             this._wake();
         }
-        // Removes the device now, and not when it is garbage collected.
         this._keyboard.run_dispose();
         this._keyboard = null;
     }

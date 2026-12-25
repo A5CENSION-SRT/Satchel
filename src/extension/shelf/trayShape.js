@@ -7,26 +7,22 @@ import GObject from 'gi://GObject';
 import Gsk from 'gi://Gsk?version=4.0';
 import Gtk from 'gi://Gtk?version=4.0';
 
-// How far the curves that lead into the top bar reach out on each side.
 const FLARE = 40;
 const CORNER = 60;
-// The handles of the curves, as a share of their size. A circle has 0.45; less
-// makes the sides flow into the curve instead of bending into it.
+// Length of the curve handles. Less than the 0.45 of a circle makes them softer.
 const HUG = 0.22;
 const RESIZE_TIME = 200;
 
-// Draws the tray as if it grew out of the top bar: curved outwards at the top,
-// where it meets the bar, and rounded at the bottom. When its content needs more
-// or less height, it grows or shrinks to that smoothly.
+// Draws the tray as if it grew out of the top bar, and changes its height smoothly.
 export const TrayShape = GObject.registerClass(
 class TrayShape extends Adw.Bin {
     constructor(child) {
         child.margin_start = FLARE;
         child.margin_end = FLARE;
-        // Without a layout manager, the functions below are asked.
+        // So that the vfuncs below are used.
         super({child, layout_manager: null, overflow: Gtk.Overflow.HIDDEN});
         this._color = new Gdk.RGBA({alpha: 1});
-        this._goal = 0;
+        this._targetHeight = 0;
         this._height = 0;
         this._resize = new Adw.TimedAnimation({
             widget: this,
@@ -44,10 +40,9 @@ class TrayShape extends Adw.Bin {
         const [min, natural] = this.child.measure(orientation, -1);
         if (orientation === Gtk.Orientation.HORIZONTAL)
             return [min, natural, -1, -1];
-        if (natural !== this._goal) {
-            this._goal = natural;
-            // Nothing can move while it is out of sight, or be started while the
-            // window is being measured.
+        if (natural !== this._targetHeight) {
+            this._targetHeight = natural;
+            // An animation cannot start while the window is being measured.
             if (this.get_mapped())
                 GLib.idle_add_once(GLib.PRIORITY_HIGH_IDLE, () => this._startResize());
             else
@@ -57,12 +52,12 @@ class TrayShape extends Adw.Bin {
     }
 
     vfunc_size_allocate(width, height, baseline) {
-        this.child.allocate(width, Math.max(height, this._goal), baseline, null);
+        this.child.allocate(width, Math.max(height, this._targetHeight), baseline, null);
     }
 
     _startResize() {
         this._resize.value_from = this._height;
-        this._resize.value_to = this._goal;
+        this._resize.value_to = this._targetHeight;
         this._resize.play();
     }
 
@@ -77,7 +72,6 @@ class TrayShape extends Adw.Bin {
         const left = FLARE;
         const right = width - FLARE;
 
-        // An empty tray is lower than its curves are high.
         const scale = Math.min(1, height / (FLARE + CORNER));
         const flare = FLARE * scale;
         const corner = CORNER * scale;

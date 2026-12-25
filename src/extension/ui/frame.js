@@ -17,20 +17,17 @@ export const PANEL_FRAME = 18;
 const SCROLL_LANE = 8;
 const PANEL_GAP = 8;
 const PAGE_SHIFT = 24;
-// How far the popup slides, away from the text cursor, while it appears.
 const RISE = 8;
 const CARD_WIDTH = 360;
 const MIN_CARD_WIDTH = 240;
-// How long the card stays when the selection moves on to a row without one. A
-// row that has one again in that time finds it still there.
+// Keeps the card through a row without one, so that it does not flicker.
 const CARD_DELAY = 200;
 
 function getScale() {
     return St.ThemeContext.get_for_stage(global.stage).scale_factor;
 }
 
-// The content is laid out once, at the size it is going to have. Only the panel
-// around it grows or shrinks, and cuts off what is outside.
+// The content keeps its final size; the panel around it grows and cuts it off.
 function createPanel(content) {
     const clip = new St.Widget({
         layout_manager: new Clutter.FixedLayout(),
@@ -48,9 +45,7 @@ function createPanel(content) {
     return panel;
 }
 
-// The popup as a window: its panel and the card beside it, where they go, the
-// grab of keyboard and pointer, and the animations. It knows nothing about what
-// they show.
+// The popup as a window: where its panel and card go, the grab, and the animations.
 export class Frame {
     constructor({settings, content, preview, onHidden, onResize}) {
         this._settings = settings;
@@ -59,15 +54,12 @@ export class Frame {
         this._onHidden = onHidden;
         this._onResize = onResize;
         this._grab = null;
-        // Whether the app has the keyboard for a moment, see lendKeyboard().
         this._isLent = false;
         this._anchor = null;
         // Where placePopup() put the panels, null until the first layout.
-        this._place = null;
-        // Where each panel is or is moving to.
-        this._boxes = new Map();
+        this._placement = null;
+        this._targetBoxes = new Map();
         this._isCardLeaving = false;
-        // A picture of the last page while it leaves, see turnPage().
         this._lastPage = null;
         this._scrolled = 0;
         this._styleClass = '';
@@ -100,8 +92,7 @@ export class Frame {
         this.actor.destroy();
     }
 
-    // Blur my Shell only follows a change of the setting for panels that ask to be
-    // blurred, so ours say so instead of relying on being a menu.
+    // Blur my Shell follows the blur setting only for panels that ask for it, so ours do.
     applySettings() {
         const blur = this._settings.get_boolean('popup-blur');
         for (const panel of [this.panel, this.card]) {
@@ -125,14 +116,13 @@ export class Frame {
         return this._grab !== null || this._isLent;
     }
 
-    // To be followed by layOut() and open(), once the panels are filled. They are
-    // measured correctly only when they are shown, as they have no style before.
+    // Call layOut() and open() after this. Panels have no style until shown.
     prepare(anchor) {
         if (!this.actor.visible)
             this.actor.opacity = 80;
         this.actor.show();
         this.card.hide();
-        this._place = null;
+        this._placement = null;
         this._anchor = anchor;
         if (this._settings.get_string('popup-position') === 'pointer') {
             const [x, y] = global.get_pointer();
@@ -140,8 +130,7 @@ export class Frame {
         }
     }
 
-    // Draws the panel so faintly that nobody sees it, and out of reach. At an
-    // opacity of 0 it would not be drawn.
+    // At an opacity of 0 it would not be drawn at all.
     drawUnseen() {
         this.actor.opacity = 1;
         Shell.util_set_hidden_from_pick(this.actor, true);
@@ -149,17 +138,15 @@ export class Frame {
 
     open() {
         Shell.util_set_hidden_from_pick(this.actor, false);
-        // The words that an input method offers place themselves above the keyboard.
         Main.uiGroup.set_child_below_sibling(this.actor, Main.layoutManager.keyboardBox);
         this._takeGrab();
         if (this.actor.translation_y === 0 && this.actor.opacity < 255)
             this.actor.translation_y = this._rise;
-        // If it was still closing, it turns around from where it is.
+        // One that is still closing turns around from where it is.
         this.actor.ease({opacity: 255, translation_y: 0, ...SOFTLY});
     }
 
-    // The app gets the keyboard back at once, so that pasting does not wait for
-    // the animation.
+    // Gives the keyboard back at once, so that pasting does not wait for the animation.
     close() {
         if (!this.isOpen)
             return;
@@ -175,14 +162,13 @@ export class Frame {
         });
     }
 
-    // Gives the keyboard back to the app until the promise of the callback is
-    // settled, with the popup still in sight. Returns whether it is still open.
+    // Lends the keyboard to the app until the callback settles, with the popup in
+    // sight. Returns whether it is still open.
     async lendKeyboard(callback) {
         this._isLent = true;
         this._releaseGrab();
         await callback();
-        // Inserted text goes out with the events of the next update, to whatever has
-        // the keyboard then.
+        // Inserted text goes to whoever has the keyboard at the next update.
         await new Promise(resolve => {
             const id = global.stage.connect('after-update', () => {
                 global.stage.disconnect(id);
@@ -197,9 +183,8 @@ export class Frame {
         return true;
     }
 
-    // Towards the text cursor, which can also be below the popup.
     get _rise() {
-        const {y, height} = this._boxes.get(this.panel);
+        const {y, height} = this._targetBoxes.get(this.panel);
         return sliding(y + height <= this._anchor.y ? RISE : -RISE);
     }
 
@@ -213,11 +198,10 @@ export class Frame {
         this._grab = null;
     }
 
-    // To be called before the contents change to another page, which then comes
-    // from the right (1) or from the left (-1), while a picture of the last one
-    // fades away.
+    // Call before the contents change. The new page comes from the right (1) or
+    // from the left (-1), and a picture of the last one fades away.
     turnPage(direction) {
-        // The page has been turned twice before it could be drawn.
+        // Ignores a turn made before the last one was drawn.
         if (!this.isOpen || (this._lastPage && this._content.opacity === 0))
             return;
 
@@ -226,7 +210,10 @@ export class Frame {
         const [x, y] = clip.get_transformed_position();
         const {width, height} = clip;
         const area = new Mtk.Rectangle({
-            x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height),
+            x: Math.round(x),
+            y: Math.round(y),
+            width: Math.round(width),
+            height: Math.round(height),
         });
         const [, , , scale] = global.stage.get_capture_final_size(area);
         const page = new Clutter.Actor({
@@ -260,22 +247,21 @@ export class Frame {
         this._onHidden();
     }
 
-    // Sizes the panel and chooses where it goes. While typing, only fitContent()
-    // runs, so that the search box stays where it is. With `minWidth`, the
-    // content may take the whole height and has no card.
+    // Sizes the panel and places it. While typing, only fitContent() runs, so that the
+    // search box stays put. With `minWidth`, the content has no card.
     layOut(minWidth = 0) {
         const scale = getScale();
         const area = this._getWorkArea();
         const areaHeight = Math.floor(area.height / scale);
-        const contentWidth = Math.max(minWidth, this._settings.get_int('popup-width') - PANEL_FRAME);
+        const contentWidth = Math.max(minWidth,
+            this._settings.get_int('popup-width') - PANEL_FRAME);
         const height = Math.min(this._settings.get_int('popup-height'), areaHeight);
         const maxHeight = (minWidth ? areaHeight : height) - PANEL_FRAME;
-        // The scroll bar has its place in the padding on the right.
         this._content.style = `width: ${contentWidth + SCROLL_LANE}px; max-height: ${maxHeight}px;`;
 
         const width = (contentWidth + PANEL_FRAME) * scale;
         const hasCard = !minWidth && this._settings.get_boolean('show-preview');
-        this._place = {
+        this._placement = {
             area,
             width,
             maxHeight: height * scale,
@@ -294,55 +280,51 @@ export class Frame {
         };
         const around = PANEL_FRAME * scale;
         this._preview.setLimits({
-            width: this._place.cardWidth - around,
-            height: this._place.maxHeight - around,
+            width: this._placement.cardWidth - around,
+            height: this._placement.maxHeight - around,
             lane: SCROLL_LANE * scale,
-            // Concentric with the corner of the card around it.
             radius: Math.max(0,
                 this.panel.get_theme_node().get_border_radius(St.Corner.TOPLEFT) - around / 2),
         });
         this.fitContent();
     }
 
-    // To be called when the height of the content may have changed.
+    // Call when the height of the content may have changed.
     fitContent() {
-        if (!this._place)
+        if (!this._placement)
             return;
-        const {area, x, y, width} = this._place;
+        const {area, x, y, width} = this._placement;
         const height = this._getPanelHeight();
         this._move(this.panel, {
             x, width, height, y: Math.min(y, area.y + area.height - height),
         });
     }
 
-    // Whether the preview is turned on and there is room for it.
     get hasCard() {
-        return this._place?.cardWidth > 0;
+        return this._placement?.cardWidth > 0;
     }
 
     // Shows the card at the size of its content, level with the given place.
     showCard(y) {
-        // It has to be shown to be measured, as it has no style before.
         const isNew = !this.card.visible;
         if (isNew) {
-            this._boxes.delete(this.card);
+            this._targetBoxes.delete(this.card);
             this.card.opacity = 0;
             this.card.show();
         }
 
-        const {area, x, width, onLeft, maxHeight} = this._place;
+        const {area, x, width, onLeft, maxHeight} = this._placement;
         const border = 2 * getScale();
         const gap = PANEL_GAP * getScale();
         const content = this._preview.actor;
         content.set_width(-1);
-        const contentWidth = Math.min(this._place.cardWidth - border,
+        const contentWidth = Math.min(this._placement.cardWidth - border,
             Math.ceil(content.get_preferred_width(-1)[1]) + this._preview.spareWidth);
         content.set_width(contentWidth);
         const cardWidth = contentWidth + border;
         const height = Math.min(maxHeight,
             Math.ceil(content.get_preferred_height(contentWidth)[1]) + border);
-        // It stays within the height of the popup where it can.
-        const {y: panelY, height: panelHeight} = this._boxes.get(this.panel);
+        const {y: panelY, height: panelHeight} = this._targetBoxes.get(this.panel);
         const lowest = Math.max(panelY, panelY + panelHeight - height);
         const level = Math.max(panelY, Math.min(y - height / 2, lowest));
         const top = Math.max(area.y, Math.min(level, area.y + area.height - height));
@@ -358,14 +340,13 @@ export class Frame {
         this._isCardLeaving = false;
     }
 
-    // Takes the card away. While the selection moves in the list, it waits a short
-    // time, not to flicker when that runs over rows with and without one.
-    hideCard(waits) {
+    // Without `shouldWait`, the card leaves at once.
+    hideCard(shouldWait) {
         if (this.card.visible && !this._isCardLeaving) {
             this._isCardLeaving = true;
             this.card.ease({
                 opacity: 0,
-                delay: waits ? CARD_DELAY : 0,
+                delay: shouldWait ? CARD_DELAY : 0,
                 ...SOFTLY,
                 onComplete: () => this.card.hide(),
             });
@@ -373,10 +354,10 @@ export class Frame {
     }
 
     _move(actor, box) {
-        const old = this._boxes.get(actor);
-        this._boxes.set(actor, box);
+        const old = this._targetBoxes.get(actor);
+        this._targetBoxes.set(actor, box);
         if (this.isOpen && actor.visible && old) {
-            // Moving to where it is going already would start all over again.
+            // Moving to the same place again would restart the animation.
             if (Object.keys(box).some(key => box[key] !== old[key]))
                 actor.ease({...box, ...moving(SOFTLY)});
             return;
@@ -386,13 +367,11 @@ export class Frame {
         actor.set(box);
     }
 
-    // The height the panel needs around its content, with the border.
     _getPanelHeight() {
         return this._content.get_preferred_height(-1)[1] + 2 * getScale();
     }
 
-    // The layer that keeps text readable on blurred glass has to contrast with
-    // the text, whose colour is up to the theme.
+    // The glass layer contrasts with the text colour, which the theme chooses.
     _syncGlass() {
         const {red, green, blue} = this.panel.get_theme_node().get_foreground_color();
         const glass = red + green + blue > 3 * 128 ? 'satchel-dark-glass' : 'satchel-light-glass';
@@ -436,8 +415,7 @@ export class Frame {
         return Clutter.EVENT_PROPAGATE;
     }
 
-    // A wheel sends whole steps, a touchpad small parts of them. Steps come a
-    // second time as an event with a direction, which is left out.
+    // A wheel step comes twice, the second time as an event with a direction.
     _onControlScroll(event) {
         if (event.get_scroll_direction() !== Clutter.ScrollDirection.SMOOTH)
             return;

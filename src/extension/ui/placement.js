@@ -2,9 +2,8 @@
 
 const ANCHOR_GAP = 6;
 
-// Finds the place for the popup and the card beside it, in stage
-// coordinates. `area` is the part of the screen to stay in, `minWidth` the
-// least width of the card. Without a card, `card` is null.
+// Places the popup and the card beside it within `area`, in stage coordinates.
+// Without a card, `card` is null.
 export function placePopup({anchor, area, width, height, centred, card}) {
     const right = area.x + area.width;
     const bottom = area.y + area.height;
@@ -25,9 +24,8 @@ export function placePopup({anchor, area, width, height, centred, card}) {
     if (card) {
         onLeft = x - area.x > right - x - width;
         const room = (onLeft ? x - area.x : right - x - width) - card.gap;
-        const most = Math.min(card.width, area.width - width - card.gap);
-        cardWidth = Math.min(Math.max(room, card.minWidth), most);
-        // Where the card does not fit, the popup makes room for it.
+        const maxCardWidth = Math.min(card.width, area.width - width - card.gap);
+        cardWidth = Math.min(Math.max(room, card.minWidth), maxCardWidth);
         const missing = Math.max(0, cardWidth - room);
         x += onLeft ? missing : -missing;
         if (cardWidth < card.minWidth)

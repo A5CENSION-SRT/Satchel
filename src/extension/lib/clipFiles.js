@@ -16,11 +16,11 @@ Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async');
 const PRIORITY = GLib.PRIORITY_DEFAULT;
 const INDEX = 'clips.json';
 const BROKEN_INDEX = `${INDEX}.broken`;
-// How long a damaged index is kept, in seconds, for someone to repair it.
-const KEEP_BROKEN = 7 * 24 * 60 * 60;
+// How long a damaged index is kept, for someone to repair it.
+const KEEP_BROKEN_SECONDS = 7 * 24 * 60 * 60;
 
-// The files that clips are kept in: an index, and one file for each long text,
-// image or other format, called a blob. Only the user can read them.
+// The index of all clips, and a file, called a blob, for each long text, image or
+// other format. Only the user can read them.
 export class ClipFiles {
     constructor(dir) {
         this._dir = Gio.File.new_for_path(dir);
@@ -28,8 +28,7 @@ export class ClipFiles {
         this._blobs = this._dir.get_child('blobs');
     }
 
-    // Returns the index, or null when there is none, the names of all blobs, and
-    // whether the index was damaged and has been set aside.
+    // `index` is null when there is none, or when it was damaged and is set aside.
     async open() {
         await makePrivateDirectory(this._dir);
         await makePrivateDirectory(this._blobs);
@@ -42,15 +41,14 @@ export class ClipFiles {
         return writePrivateFile(this._index, encode(JSON.stringify(index)));
     }
 
-    // Deletes the blobs that no clip uses, unless they may belong to a damaged
-    // index that is still kept.
+    // Keeps blobs that may belong to a damaged index.
     async deleteUnused(blobs, used) {
         const now = Date.now() / 1000;
         let isBrokenKept = false;
         for (const {name, modified} of await listFiles(this._dir)) {
             if (!name.startsWith(BROKEN_INDEX))
                 continue;
-            if (now - modified > KEEP_BROKEN)
+            if (now - modified > KEEP_BROKEN_SECONDS)
                 await this._delete(this._dir.get_child(name));
             else
                 isBrokenKept = true;
@@ -104,21 +102,22 @@ export class ClipFiles {
             if (Array.isArray(index?.clips))
                 return {index, isDamaged: false};
         } catch {
-            // Handled like any other content that is not an index.
+            // Not an index: it is set aside below.
         }
         await this._setAsideIndex();
         return {index: null, isDamaged: true};
     }
 
     async _setAsideIndex() {
-        for (let n = 0; ; n++) {
-            const target = this._dir.get_child(`${BROKEN_INDEX}${n ? `.${n}` : ''}`);
+        for (let suffix = 0; ; suffix++) {
+            const target = this._dir.get_child(`${BROKEN_INDEX}${suffix ? `.${suffix}` : ''}`);
             try {
                 await this._index.move_async(target, Gio.FileCopyFlags.NONE, PRIORITY, null, null);
                 // Moving keeps the old time, but the week starts now.
                 const info = new Gio.FileInfo();
                 info.set_modification_date_time(GLib.DateTime.new_now_utc());
-                await target.set_attributes_async(info, Gio.FileQueryInfoFlags.NONE, PRIORITY, null);
+                await target.set_attributes_async(
+                    info, Gio.FileQueryInfoFlags.NONE, PRIORITY, null);
                 return;
             } catch (e) {
                 if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
@@ -153,7 +152,6 @@ async function makePrivateDirectory(dir) {
     await dir.set_attributes_async(info, Gio.FileQueryInfoFlags.NONE, PRIORITY, null);
 }
 
-// The name of each file, and when it was changed, in seconds since 1970.
 async function listFiles(dir) {
     const enumerator = await dir.enumerate_children_async('standard::name,time::modified',
         Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, PRIORITY, null);

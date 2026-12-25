@@ -9,7 +9,7 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 
 import {createDimLabel} from './labels.js';
 
-// The line below the list: what just happened or can be done, and buttons.
+// The line below the list: a status and buttons.
 export class Footer {
     constructor({onBack, onUndo, onSave, onPaste, onActions, onPreview, onSettings}) {
         this.actor = new St.BoxLayout({style_class: 'satchel-footer'});
@@ -37,7 +37,7 @@ export class Footer {
     setHints(shown) {
         this._undo.label = shown ? _('Undo  Ctrl+Z') : _('Undo');
         this._actions.label = shown ? _('Actions  Ctrl+K') : _('Actions');
-        // The text on the left gives way to the buttons.
+        // The status text gives way instead.
         for (const button of [this._undo, this._actions])
             button.child.ellipsize = Pango.EllipsizeMode.NONE;
     }
@@ -57,13 +57,12 @@ export class Footer {
         this._status.clutter_text.set({ellipsize: Pango.EllipsizeMode.END, line_wrap: false});
     }
 
-    // Shown until the next thing happens, and read out by screen readers.
+    // Read out by screen readers, and shown until the next change.
     setMessage(text) {
         this._status.text = text;
         this._status.get_accessible().emit('notification', text, Atk.Live.POLITE);
     }
 
-    // A message that must be read in full, on several lines if need be.
     setWarning(text) {
         this.setMessage(text);
         this._status.clutter_text.set({ellipsize: Pango.EllipsizeMode.NONE, line_wrap: true});

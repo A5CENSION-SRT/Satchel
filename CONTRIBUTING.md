@@ -32,7 +32,9 @@ Shell tests run in a private headless Shell with its own settings and data, so t
 - **Clean up.** Whatever is created in the constructor is undone in `destroy()`.
 - **Fail softly.** When an optional tool is missing, only its feature stops working, and the user is told why.
 - **Protect the clipboard.** Never log its contents or send them anywhere.
-- **Keep it small.** No unused code, and no abstraction with a single use. Comments explain why, not what.
+- **Keep it small.** No unused code, and no abstraction with a single use.
+- **Comment little.** Only what a good developer would get wrong without it: a limit of the platform, or what breaks otherwise. One or two lines. If a better name says it, use the name.
+- **Name things plainly.** Methods start with a verb, yes/no values read as a question (`isOpen`, `hasCard`), and nothing is abbreviated.
 - **Test it.** Logic gets a unit test in `tests/unit/`; behaviour in the Shell gets a test in `tests/shell/`.
 
 ## Pull requests

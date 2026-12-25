@@ -2,8 +2,8 @@
 
 const MAX_LENGTH = 40;
 
-// Shapes that phone numbers without a country code or a leading 0 have. Anything
-// else, such as an order number or a time stamp, is not taken for one.
+// Numbers without a country code or a leading 0. Order numbers and time stamps
+// must not match.
 const NATIONAL = [
     /^[2-9]\d{9}$/,                                   // 9876543210
     /^[6-9]\d{4}[ -]\d{5}$/,                          // 98765 43210
@@ -12,15 +12,14 @@ const NATIONAL = [
     /^1[3-9]\d([ -])\d{4}\1\d{4}$/,                   // 138 1234 5678
 ];
 
-// Dates, also with a time after them, as in "05-12-2026 1030".
+// Dates, also with a time, as in "05-12-2026 1030".
 const DATES = [
     /^(19|20)\d{2}[ .-]?(0[1-9]|1[0-2])[ .-]?(0[1-9]|[12]\d|3[01])/,
     /^\d{1,2}([ .-])\d{1,2}\1(19|20)\d{2}\b/,
     /^\d{1,2}([.-])\d{1,2}\1\d{2}( |$)/,
 ];
 
-// The number as it is dialled, such as "+919876543210", or null when the text is
-// not a phone number.
+// The dialled number, such as "+919876543210", or null when the text is not one.
 export function parsePhone(text) {
     if (text.length > MAX_LENGTH)
         return null;

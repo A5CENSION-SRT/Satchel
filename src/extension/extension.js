@@ -22,8 +22,8 @@ import {Service} from './service.js';
 import {Indicator} from './ui/indicator.js';
 import {Popup} from './ui/popup.js';
 
-// Files for an app, from a text with one path per line.
-function filesContent(text) {
+// `text` has one path per line.
+function createFilesContent(text) {
     const uris = linesToUris(text).map(uri => `${uri}\r\n`).join('');
     const bytes = new GLib.Bytes(new TextEncoder().encode(uris));
     return {text, formats: [{mime: 'text/uri-list', bytes}]};
@@ -60,19 +60,19 @@ export default class SatchelExtension extends Extension {
         this._shelf = new ShelfController({
             extensionPath: this.path,
             settings: this._settings,
-            onPaste: (uris, copyOnly) => this._run(this._pasteUris(uris, copyOnly)),
+            onPaste: (uris, copyOnly) => this._reportFailure(this._pasteUris(uris, copyOnly)),
         });
         this._popup = new Popup({
             store: this._store,
             emojiIndex: this._emoji,
             settings: this._settings,
-            onPaste: request => this._run(this._paste({
+            onPaste: request => this._reportFailure(this._paste({
                 ...request,
                 copyOnly: this._isCopyOnly(request.copyOnly),
             })),
             onPasteParts: (parts, clips, copyOnly) =>
-                this._run(this._pasteParts(parts, clips, copyOnly)),
-            onAction: (id, clip) => this._run(this._applyAction(id, clip)),
+                this._reportFailure(this._pasteParts(parts, clips, copyOnly)),
+            onAction: (id, clip) => this._reportFailure(this._applyAction(id, clip)),
             onStack: clip => this._stack.push(clip.id),
             openPrefs: () => this.openPreferences(),
         });
@@ -80,7 +80,7 @@ export default class SatchelExtension extends Extension {
             settings: this._settings,
             stack: this._stack,
             onOpen: () => this._popup.open('clipboard', this._caret.getAnchor()),
-            onCopyScreenText: () => this._run(this._copyScreenText()),
+            onCopyScreenText: () => this._reportFailure(this._copyScreenText()),
             onToggleShelf: () => this._shelf.toggle(),
             openPrefs: () => this.openPreferences(),
         });
@@ -94,17 +94,17 @@ export default class SatchelExtension extends Extension {
                 'open-picker': () => this._togglePopup('quill'),
                 'copy-screen-text': () => {
                     this._popup.close();
-                    this._run(this._copyScreenText());
+                    this._reportFailure(this._copyScreenText());
                 },
                 'paste-next': () => {
                     this._popup.close();
-                    this._run(this._pasteNext());
+                    this._reportFailure(this._pasteNext());
                 },
                 'toggle-shelf': () => this._shelf.toggle(),
             },
         });
 
-        this._run(this._start());
+        this._reportFailure(this._start());
     }
 
     disable() {
@@ -122,8 +122,7 @@ export default class SatchelExtension extends Extension {
         this._settings = null;
     }
 
-    // Recording starts only after the saved clips are loaded, so that a copy
-    // made during login is merged with them and not overwritten.
+    // Recording waits for the saved clips to load, so a copy made at login is not overwritten.
     async _start() {
         const store = this._store;
         await Promise.all([
@@ -153,15 +152,14 @@ export default class SatchelExtension extends Extension {
         }
     }
 
-    _togglePopup(first) {
+    _togglePopup(tab) {
         if (this._popup.isOpen)
             this._popup.close();
         else
-            this._popup.open(first, this._caret.getAnchor());
+            this._popup.open(tab, this._caret.getAnchor());
     }
 
-    // Failures of background work are reported once here.
-    _run(promise) {
+    _reportFailure(promise) {
         return promise.catch(e => {
             if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED) || !this._settings)
                 return;
@@ -193,31 +191,30 @@ export default class SatchelExtension extends Extension {
         await this._deliver({text: clip.text, formats, plain}, copyOnly);
     }
 
-    // Several clips, as joinClips() returns them.
+    // `parts` comes from joinClips().
     async _pasteParts(parts, clips, copyOnly) {
-        // Backwards, so that they are in the same order at the top of the history.
+        // Backwards, so that they keep their order at the top of the history.
         clips.toReversed().forEach(({id}) => this._store.touch(id));
         for (const {kind, text, clip} of parts) {
             const formats = kind === 'image' ? await this._store.readFormats(clip.id) : [];
-            if (!await this._deliver(kind === 'files' ? filesContent(text) : {text, formats}, copyOnly))
+            const content = kind === 'files' ? createFilesContent(text) : {text, formats};
+            if (!await this._deliver(content, copyOnly))
                 return;
         }
     }
 
-    // From the shelf. Links alone are pasted as text.
     async _pasteUris(uris, copyOnly) {
         const text = urisToLines(uris);
-        const isFiles = uris.some(uri => !/^https?:/i.test(uri));
-        await this._deliver(isFiles ? filesContent(text) : {text}, this._isCopyOnly(copyOnly));
+        const hasFiles = uris.some(uri => !/^https?:/i.test(uri));
+        const content = hasFiles ? createFilesContent(text) : {text};
+        await this._deliver(content, this._isCopyOnly(copyOnly));
     }
 
-    // Whether a chosen item is only copied, because of the key or the setting.
     _isCopyOnly(asked) {
         return asked || !this._settings.get_boolean('paste-directly');
     }
 
-    // Pastes into the focused app, or only copies when asked to or when there is
-    // nothing to paste into. Returns whether it was pasted.
+    // Returns false when the content was only copied.
     async _deliver(content, copyOnly = false) {
         const pasted = await this._paster?.paste({...content, clipboardOnly: copyOnly});
         if (pasted === false)

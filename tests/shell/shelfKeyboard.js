@@ -213,8 +213,9 @@ export function run() {
 
             shelf.show();
             // Skips the wait for a window.
-            if (shelf._openId)
-                GLib.MainContext.default().find_source_by_id(shelf._openId).set_ready_time(0);
+            const openId = shelf._timeouts.ids.get('open');
+            if (openId)
+                GLib.MainContext.default().find_source_by_id(openId).set_ready_time(0);
             await waitFor(() => messages.length === 1, 'the message');
             shelf.toggle();
             shelf.show();

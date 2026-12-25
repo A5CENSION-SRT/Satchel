@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Lets the preferences, which run in another process, manage the Quill entries.
-// prefs.js imports this file too, so it must not import Shell modules.
+// Lets the preferences, a process of its own, manage the Quill entries. They import
+// this file too, so it must not import Shell modules.
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 export const SERVICE_PATH = '/org/gnome/Shell/Extensions/Satchel';
-// Owned by the process that shows the settings of extensions.
+// Bus name of the process that shows the extension settings.
 const SETTINGS_WINDOW = 'org.gnome.Shell.Extensions';
 
-// What each method returns.
+// D-Bus signature of each method's reply.
 const REPLIES = {
     ListQuills: '(a(sss))',
     AddQuill: '(s)',
@@ -46,27 +46,26 @@ export const SERVICE_XML = `
 export class Service {
     constructor({store}) {
         this._store = store;
-        this._known = JSON.stringify(this.ListQuills());
-        this._handler = store.connect(() => this._onStoreChanged());
+        this._lastQuills = JSON.stringify(this.ListQuills());
+        this._storeChangedId = store.connect(() => this._onStoreChanged());
         this._settingsWindow = null;
-        this._watchId = Gio.bus_watch_name_on_connection(Gio.DBus.session, SETTINGS_WINDOW,
+        this._busWatchId = Gio.bus_watch_name_on_connection(Gio.DBus.session, SETTINGS_WINDOW,
             Gio.BusNameWatcherFlags.NONE,
             (_connection, _name, owner) => (this._settingsWindow = owner),
             () => (this._settingsWindow = null));
-        this._object = Gio.DBusExportedObject.wrapJSObject(SERVICE_XML, this._createHandlers());
-        this._object.export(Gio.DBus.session, SERVICE_PATH);
+        this._dbusObject = Gio.DBusExportedObject.wrapJSObject(SERVICE_XML, this._createHandlers());
+        this._dbusObject.export(Gio.DBus.session, SERVICE_PATH);
         // Tells preferences that are already open that the service is back.
-        this._object.emit_signal('Changed', null);
+        this._dbusObject.emit_signal('Changed', null);
     }
 
     destroy() {
-        this._store.disconnect(this._handler);
-        this._object.unexport();
-        Gio.bus_unwatch_name(this._watchId);
+        this._store.disconnect(this._storeChangedId);
+        this._dbusObject.unexport();
+        Gio.bus_unwatch_name(this._busWatchId);
     }
 
-    // Answers only GNOME's own process for the settings of extensions, as every
-    // app on the session bus could read and change the entries otherwise.
+    // Any app on the session bus could read the entries otherwise.
     _createHandlers() {
         return Object.fromEntries(Object.entries(REPLIES).map(([method, signature]) => [
             `${method}Async`, async (args, invocation) => {
@@ -89,8 +88,6 @@ export class Service {
         ]));
     }
 
-    // The methods below are called over D-Bus.
-
     ListQuills() {
         return this._store.clips.filter(clip => clip.tag)
             .map(({id, tag, text}) => [id, tag, text]);
@@ -103,7 +100,7 @@ export class Service {
         return clip.id;
     }
 
-    // Pictures are listed with an empty text, which leaves them as they are.
+    // An empty text stands for a picture, which stays as it is.
     UpdateQuill(id, tag, text) {
         this._requireQuill(id);
         requireValue(tag);
@@ -131,10 +128,10 @@ export class Service {
 
     _onStoreChanged() {
         const quills = JSON.stringify(this.ListQuills());
-        if (quills === this._known)
+        if (quills === this._lastQuills)
             return;
-        this._known = quills;
-        this._object.emit_signal('Changed', null);
+        this._lastQuills = quills;
+        this._dbusObject.emit_signal('Changed', null);
     }
 }
 

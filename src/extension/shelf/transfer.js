@@ -23,7 +23,8 @@ export function createProvider(uris) {
     // A file list is sent through the file transfer portal, which drops links.
     const encode = text => new GLib.Bytes(new TextEncoder().encode(text));
     return Gdk.ContentProvider.new_union([
-        Gdk.ContentProvider.new_for_bytes('text/uri-list', encode(uris.map(uri => `${uri}\r\n`).join(''))),
+        Gdk.ContentProvider.new_for_bytes('text/uri-list',
+            encode(uris.map(uri => `${uri}\r\n`).join(''))),
         Gdk.ContentProvider.new_for_bytes('text/plain;charset=utf-8', encode(uris.join('\n'))),
     ]);
 }
@@ -36,15 +37,15 @@ export function acceptedFormats() {
     return builder.to_formats().union_deserialize_mime_types();
 }
 
-// Adds what a Gdk.Drop or Gdk.Clipboard offers to the shelf, and returns
-// whether there was something to add. Prefers files, then image data, then
-// links: a picture from a web page usually offers its address as well.
+// Returns whether anything was added. Images come before links, as a picture from a web
+// page offers its address too.
 export async function addFrom(source, items) {
     const {formats} = source;
     const types = formats.union_deserialize_gtypes();
     let uris = [];
     if (types.contain_gtype(Gdk.FileList.$gtype)) {
-        const list = await source.read_value_async(Gdk.FileList.$gtype, GLib.PRIORITY_DEFAULT, null);
+        const list = await source.read_value_async(Gdk.FileList.$gtype,
+            GLib.PRIORITY_DEFAULT, null);
         uris = list.get_files().map(file => file.get_uri());
     }
     if (uris.every(isLink) && IMAGE_TYPES.some(type => formats.contain_mime_type(type))) {

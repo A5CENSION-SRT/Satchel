@@ -4,19 +4,19 @@
 export class PasteStack {
     constructor() {
         this.ids = [];
-        this._collecting = false;
+        this._isCollecting = false;
         this._callbacks = new Map();
         this._nextHandler = 1;
     }
 
     get collecting() {
-        return this._collecting;
+        return this._isCollecting;
     }
 
     set collecting(collecting) {
-        if (collecting === this._collecting)
+        if (collecting === this._isCollecting)
             return;
-        this._collecting = collecting;
+        this._isCollecting = collecting;
         this._changed();
     }
 

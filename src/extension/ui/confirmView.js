@@ -9,14 +9,14 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 
 import {createDimLabel, createLabel} from './labels.js';
 
-// Asks before something is done, with one button to do it and one to go back.
+// Asks before something is done.
 export class ConfirmView {
     constructor({onKeyPress, onCancel, onConfirm}) {
         this.actor = new St.BoxLayout({
             style_class: 'satchel-confirm',
             orientation: Clutter.Orientation.VERTICAL,
             accessible_role: Atk.Role.ALERT,
-            // To get the keys that its buttons have no use for.
+            // Receives the keys that the buttons do not use.
             reactive: true,
             visible: false,
         });
@@ -45,7 +45,7 @@ export class ConfirmView {
         this.actor.add_child(buttons);
     }
 
-    // To be called when it is visible.
+    // Call only while the view is visible.
     ask({title, details, label}) {
         this._title.text = title;
         this._details.text = details;

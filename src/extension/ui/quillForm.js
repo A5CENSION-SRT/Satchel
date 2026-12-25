@@ -8,20 +8,16 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 
 import {createFieldName} from './labels.js';
 
-// The value field of a Quill entry, and the rules for saving one. Its name goes
-// in the search box.
+// The value of a Quill entry, and the rules for saving it. The search box has the name.
 export class QuillForm {
     constructor({store, onKeyPress, onChanged}) {
         this._store = store;
-        // The entry that may be replaced, as the user was told that it has the
-        // same name.
         this._replaceable = null;
 
         this._entry = new St.Entry({
             style_class: 'satchel-entry',
             accessible_name: _('Value'),
             x_expand: true,
-            // Grows with its text, as an entry centres text in spare room.
             y_align: Clutter.ActorAlign.START,
         });
         this._text = this._entry.clutter_text;
@@ -71,8 +67,8 @@ export class QuillForm {
         this._entry.grab_key_focus();
     }
 
-    // Names are unique. Returns whether saving has to wait for a second try, as
-    // another entry has this name. `clip` is the one that gets the name.
+    // Returns whether saving needs a second try, as another entry has this name.
+    // `clip` is the one that gets the name.
     mustConfirm(name, clip = null) {
         const other = this._store.quillNamed(name);
         if (!other || other === clip || other === this._replaceable)
@@ -81,15 +77,13 @@ export class QuillForm {
         return true;
     }
 
-    // To be called when the name changes.
+    // Call when the name changes.
     cancelReplacing() {
         this._replaceable = null;
     }
 
-    // Names a clip, and changes its text when one is given.
     rename(clip, name, text = null) {
-        // The clip keeps its picture and formats, so it takes the place of the
-        // other entry instead of lending it its text.
+        // The clip keeps its picture and formats by taking the place of the other entry.
         if (this._replaceable)
             this._store.remove(this._replaceable.id);
         this._replaceable = null;
@@ -98,8 +92,7 @@ export class QuillForm {
             this._store.setText(clip.id, text);
     }
 
-    // Resolves to the clip. An entry with the same name gets the new text, unless
-    // it is a picture, which has none.
+    // Resolves to the clip. A picture of that name is replaced, any other entry changed.
     add(name, text) {
         if (this._replaceable?.kind === 'image')
             this._store.remove(this._replaceable.id);

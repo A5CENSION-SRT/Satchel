@@ -2,10 +2,8 @@
 
 import GLib from 'gi://GLib';
 
-// The Shell loads fonts, icons, styles and shaders when they are first drawn,
-// which makes the first opening slow. This draws things ahead of that: it runs
-// each step in idle time, with a frame drawn after each. `onDone` follows the
-// last one, and nothing runs again.
+// The Shell loads fonts, icons, styles and shaders on first draw, which makes the first
+// opening slow. Each step runs in idle time, followed by a frame. `onDone` runs after the last.
 export class WarmUp {
     constructor(steps, onDone) {
         this._steps = [...steps];

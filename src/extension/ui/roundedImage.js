@@ -4,15 +4,13 @@ import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
 
-// `part` is what is shown of the texture: left, top, right and bottom from 0 to
-// 1. `size` and `radius` are in pixels of the screen.
+// `part` is the visible area of the texture from 0 to 1. The rest is in screen pixels.
 const DECLARATIONS = `
 uniform vec4 part;
 uniform vec2 size;
 uniform float radius;`;
 
-// Fades out what is more than the radius away from the centre of a corner. The
-// colours are multiplied by their opacity already, so all of them fade alike.
+// Fades what lies outside the corners. Colours are premultiplied by their opacity.
 const CODE = `
 vec2 place = (cogl_tex_coord_in[0].xy - part.xy) / (part.zw - part.xy) * size;
 vec2 beyond = max(abs(place - size / 2.0) - (size / 2.0 - radius), 0.0);
@@ -33,13 +31,12 @@ function createPipeline(texture) {
     return pipeline;
 }
 
-// To be called when no more images are drawn.
+// Call when no more images are drawn.
 export function releaseShader() {
     template = null;
 }
 
-// Draws a loaded image with round corners, which styles can't do for the content
-// of an actor. It fills the actor, and leaves out what is too wide or too high.
+// Fills an actor with an image with round corners, which styles cannot do.
 export const RoundedImage = GObject.registerClass({
     Implements: [Clutter.Content],
 }, class SatchelRoundedImage extends GObject.Object {
@@ -70,7 +67,6 @@ export const RoundedImage = GObject.registerClass({
         this._pipeline.set_color(color);
         this._setUniform('part', part);
         this._setUniform('size', [width * scale, height * scale]);
-        // Otherwise a small icon would become a circle.
         const radius = Math.min(this._radius, Math.min(width, height) / 4);
         this._setUniform('radius', [radius * scale]);
 

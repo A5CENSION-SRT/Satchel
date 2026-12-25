@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//
-// Notifications under Satchel's own name and logo.
 
 import Gio from 'gi://Gio';
 
@@ -23,8 +21,7 @@ function getSource() {
     return source;
 }
 
-// A message that stays in the list, to which actions can be added. It appears
-// with show().
+// It stays in the list and can get actions. show() displays it.
 export function createMessage(title, body) {
     return new MessageTray.Notification({source: getSource(), title, body});
 }
@@ -33,7 +30,6 @@ export function show(message) {
     message.source.addNotification(message);
 }
 
-// A message that goes away by itself.
 export function tell(title, body = null) {
     const message = createMessage(title, body);
     message.isTransient = true;

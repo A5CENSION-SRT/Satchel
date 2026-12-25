@@ -10,7 +10,6 @@ import {FILTERS} from '../lib/search.js';
 
 // Clips can be megabytes long, and laying out that much text blocks the Shell.
 const TITLE_LENGTH = 200;
-// Counting lines takes several milliseconds in a longer text.
 const MAX_COUNTED = 100000;
 
 const MINUTE = 60 * 1000;
@@ -44,7 +43,6 @@ export function kindName(clip) {
     }
 }
 
-// The size in the units that suit the clip.
 export function measure(clip) {
     if (clip.kind === 'files') {
         const count = filePaths(clip).length;
@@ -67,12 +65,11 @@ export function measure(clip) {
     return [
         lines > 1 ? ngettext('%d line', '%d lines', lines).format(lines) : '',
         ngettext('%s character', '%s characters', length)
-            // Formatting for the language is slow, and only matters for large numbers.
+            // Locale formatting is slow, so small numbers skip it.
             .format(length < 1000 ? `${length}` : length.toLocaleString()),
     ].filter(part => part);
 }
 
-// The main line of a row.
 export function clipTitle(clip) {
     if (clip.kind === 'image')
         return kindName(clip);
@@ -82,7 +79,7 @@ export function clipTitle(clip) {
         .replace(/\s+/g, ' ').trim() || _('Blank text');
 }
 
-// The dimmed second line of a row. It leaves out what the title says already.
+// The second line of a row, without what the title says already.
 export function clipDetails(clip) {
     const parts = {
         image: () => measure(clip),

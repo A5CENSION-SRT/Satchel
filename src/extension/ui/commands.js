@@ -5,12 +5,10 @@ import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/ext
 import {actionsFor} from '../lib/actions.js';
 import {clipTitle} from './details.js';
 
-// Longer texts are neither transformed nor edited here, as that would block
-// the Shell for too long.
+// Changing a longer text would block the Shell for too long.
 const MAX_EDITABLE = 20000;
 
-// Everything that can be done with the selected item, for the actions list, the
-// keys and the buttons. The popup does what changes the view.
+// What can be done with the selected item, for the actions list, keys and buttons.
 export class Commands {
     constructor({store, list, searchBox, footer, onStack, popup}) {
         this._store = store;
@@ -21,7 +19,7 @@ export class Commands {
         this._popup = popup;
     }
 
-    // Returns [{label, icon, shortcut, key, run}], without what does not apply.
+    // Returns [{label, icon, shortcut, key, run}], leaving out what does not apply.
     getAll() {
         const {marked} = this._list;
         return marked.length > 0 ? this._getForMarked(marked) : this._getForItem();
@@ -51,7 +49,6 @@ export class Commands {
         const when = (condition, callback) => condition ? callback : null;
         return listCommands(clip, {
             copy: () => this._popup.paste(item, {copyOnly: true}),
-            // Other clips have no formatting that could be left out.
             pastePlain: when(clip?.kind === 'files', () => this._popup.paste(item, {plain: true})),
             showQr: when(clip?.text && clip.kind !== 'files', () => this._popup.openQr(item)),
             mark: when(clip, () => this._list.toggleMark()),
@@ -69,7 +66,6 @@ export class Commands {
         });
     }
 
-    // The ones that depend on the text, such as opening a link.
     getSmart() {
         const clip = this._list.item?.clip;
         if (!clip || this._list.marked.length > 0 || clip.text.length > MAX_EDITABLE)
@@ -81,7 +77,7 @@ export class Commands {
         }));
     }
 
-    // An entry of Quill was made on purpose, so it is not lost by one wrong key.
+    // A Quill entry is made on purpose, so one wrong key must not delete it.
     remove() {
         const {marked, item} = this._list;
         const clips = marked.length > 0 ? marked : [item.clip];
@@ -93,7 +89,8 @@ export class Commands {
         this._popup.confirm({
             title: clips.length === 1
                 ? _('Delete “%s”?').format(names[0])
-                : ngettext('Delete %d clip?', 'Delete %d clips?', clips.length).format(clips.length),
+                : ngettext('Delete %d clip?', 'Delete %d clips?', clips.length)
+                    .format(clips.length),
             details: clips.length === 1
                 ? _('You can bring it back for 5 minutes with Ctrl+Z.')
                 : _('Among them from Quill: %s').format(names.join(', ')),
@@ -138,14 +135,13 @@ export class Commands {
         const neighbour = this._findNeighbour(step);
         if (!neighbour)
             return;
-        // The Quill list leaves out clips, so this can be more than one step.
+        // The Quill tab leaves out clips, so this can be several steps.
         const {clip} = this._list.item;
         const {clips} = this._store;
         this._store.move(clip.id, clips.indexOf(neighbour) - clips.indexOf(clip));
     }
 
-    // The clip to trade places with. The order can only be changed in the
-    // unfiltered list, and pinned clips stay above the others.
+    // The order can be changed only without a search, and pinned clips stay on top.
     _findNeighbour(step) {
         const {items, selected, item} = this._list;
         const neighbour = items[selected + step]?.clip;
@@ -155,8 +151,7 @@ export class Commands {
     }
 }
 
-// In the order of the actions list. `run` has a function for each command that
-// applies. `key` goes with Ctrl.
+// `run` has a function for each command that applies. `key` goes with Ctrl.
 function listCommands(clip, run) {
     return [{
         label: _('Paste as plain text'),

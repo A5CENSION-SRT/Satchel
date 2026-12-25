@@ -8,9 +8,8 @@ import {search} from '../lib/search.js';
 
 const MAX_RESULTS = 3000;
 
-// `words` is the query without filters, `group` an emoji group or null, `first`
-// what the All tab starts with. `onNewQuill` is called with a name, or with
-// nothing to use the words of the search.
+// `words` is the query without filters, and `first` what the All tab starts with.
+// Without a name, `onNewQuill` uses the words of the search.
 export function findResults({
     query, words, scope, group, first, tabs, store, emojiIndex, onNewQuill, onKeepNote,
 }) {
@@ -28,9 +27,9 @@ export function findResults({
     });
 
     const lacksQuill = !results.some(({type}) => type === 'quill');
-    const inQuill = scope === 'quill';
+    const isInQuill = scope === 'quill';
     const offers = [];
-    if (inQuill && !query && lacksQuill) {
+    if (isInQuill && !query && lacksQuill) {
         for (const [label, icon] of [
             [_('Address'), 'mark-location-symbolic'],
             [_('Email'), 'mail-unread-symbolic'],
@@ -40,7 +39,7 @@ export function findResults({
     }
 
     const canAddQuill = tabs.includes('quill') && ['all', 'quill'].includes(scope);
-    if (canAddQuill && (words ? lacksQuill : inQuill && !query)) {
+    if (canAddQuill && (words ? lacksQuill : isInQuill && !query)) {
         offers.push({
             label: _('New Quill entry'),
             icon: 'list-add-symbolic',

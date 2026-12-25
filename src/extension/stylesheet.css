@@ -7,7 +7,7 @@
    content: icons are centred 24px from the left, text starts at 50px, and what
    is on the right is centred 16px from there. */
 
-/* The icons in the top bar, without the wide margins that menus have there. */
+/* Without the wide margins that menus have in the top bar. */
 #panel .panel-button.satchel-indicator {
     -natural-hpadding: 8px;
     -minimum-hpadding: 8px;
@@ -91,7 +91,6 @@
     icon-size: 16px;
 }
 
-/* They share the width, which is little for long names. */
 .satchel-tabs .satchel-button {
     padding: 5px 2px;
 }
@@ -119,7 +118,6 @@
     padding: 6px 8px;
 }
 
-/* One of several that are pasted together. */
 .satchel-panel .satchel-row.satchel-marked {
     background-color: st-transparentize(-st-accent-color, 0.75);
 }
@@ -257,7 +255,6 @@
     border-radius: 6px;
 }
 
-/* Keeps the place of an image until it is there. */
 .satchel-loading {
     background-color: rgba(128, 128, 128, 0.15);
 }
@@ -328,8 +325,7 @@
     box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.75);
 }
 
-/* A fixed style, for people who want it to differ from the Shell. The colours
-   are the ones of the Shell's own light and dark menus. */
+/* The fixed styles, with the colours of the Shell's own light and dark menus. */
 .satchel-light,
 .satchel-light .popup-menu-content,
 .satchel-light .popup-menu-item,
@@ -384,8 +380,7 @@
     color: rgba(255, 255, 255, 0.7);
 }
 
-/* Blur my Shell takes away the background of every menu, also of those it does
-   not blur, so a panel needs one of its own. */
+/* Blur my Shell removes the background of every menu, even without a blur. */
 .bms-popup-background-dark .satchel-dark-glass .satchel-panel,
 .bms-popup-background-light .satchel-dark-glass .satchel-panel,
 .bms-popup-surface-dark .satchel-dark-glass .satchel-panel,
@@ -400,7 +395,7 @@
     background-color: #fafafb !important;
 }
 
-/* The glass shows through this layer, but text stays readable over any window. */
+/* Keeps text readable over any window behind the glass. */
 .satchel-dark-glass .satchel-panel.bms-popup-blurred {
     background-color: rgba(30, 30, 34, 0.8) !important;
 }

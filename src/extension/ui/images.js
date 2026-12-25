@@ -4,29 +4,25 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 
-// The most room there is for an image in the preview, in CSS pixels.
+// Largest size of an image in the preview, in CSS pixels.
 const MAX_WIDTH = 340;
 const MAX_HEIGHT = 430;
 const MAX_IMAGES = 24;
 // Decoding a large image keeps a processor core busy.
 const MAX_LOADS = 3;
-// Images that can't be read are never reported, so their place is given away.
+// Unreadable images are never reported, so their slot is freed after this time.
 const LOAD_TIMEOUT = 2000 * 1000;
 
-// Loads images once, at the size of the preview, for both the list and the
-// preview, and keeps those used last. St.TextureCache decodes them off the main
-// thread; GdkPixbuf's own asynchronous functions do not.
+// Loads each image once, at preview size, and keeps the most recently used.
+// St.TextureCache decodes off the main thread; GdkPixbuf's async functions do not.
 export class ImageCache {
     constructor({store}) {
         this._store = store;
         this._images = new Map();
-        // Image loads that wait, the most wanted last, and the running ones.
         this._waiting = [];
         this._running = [];
     }
 
-    // Returns the image as content for an actor, or undefined when it is not
-    // loaded.
     get(clip) {
         const image = this._images.get(clip.id);
         if (image) {
@@ -36,9 +32,8 @@ export class ImageCache {
         return image;
     }
 
-    // Loads images in the reverse order of the calls, as the last one is what
-    // the user looks at. `onLoaded` is not called for an unreadable image, or
-    // when clear() comes first.
+    // The most recent request loads first. onLoaded is not called for an
+    // unreadable image, or when clear() comes first.
     load(clip, onLoaded) {
         const image = this.get(clip);
         const load = [...this._waiting, ...this._running].find(({id}) => id === clip.id);
@@ -95,8 +90,7 @@ export class ImageCache {
     }
 }
 
-// The size at which an image fits into the given room, never larger than it is.
-// When its size is not known, the room is taken as it is.
+// Never larger than the image itself. An unknown size takes the whole room.
 export function fitImage({width, height}, maxWidth, maxHeight) {
     if (!width || !height)
         return [maxWidth, maxHeight];

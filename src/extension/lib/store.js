@@ -11,17 +11,16 @@ import {foldName} from './search.js';
 Gio._promisify(GdkPixbuf.Pixbuf, 'get_file_info_async', 'get_file_info_finish');
 
 const PRIORITY = GLib.PRIORITY_DEFAULT;
-const SAVE_DELAY = 500;
+const SAVE_DELAY_MS = 500;
 // After a save that failed, for example because the disk was full.
-const RETRY_DELAY = 60 * 1000;
-const UNDO_TIME = 5 * 60 * 1000;
-const DAY = 24 * 60 * 60 * 1000;
+const RETRY_DELAY_MS = 60 * 1000;
+const UNDO_TIME_MS = 5 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 // The index is written after every change, so longer texts have their own file.
 const MAX_INDEX_TEXT = 16 * 1024;
 
-// All disk work runs one task at a time. The queue is shared by all stores: when
-// the extension is turned off and on again, the new store must not read the
-// files before the old one has finished its final save.
+// All disk work runs one task at a time, for all stores. A new store must not read
+// the files before the old one has finished its final save.
 let queue = Promise.resolve();
 
 function enqueue(task) {
@@ -31,24 +30,22 @@ function enqueue(task) {
 }
 
 export class Store {
-    // dir is the path of the directory to keep everything in; the times are in ms.
-    constructor({dir, historyLimit = 100, undoTime = UNDO_TIME, retryDelay = RETRY_DELAY}) {
+    // Times are in milliseconds.
+    constructor({dir, historyLimit = 100, undoTime = UNDO_TIME_MS, retryDelay = RETRY_DELAY_MS}) {
         this.clips = [];
-        // Whether load() found an index that it could not read.
         this.isDamaged = false;
         this._files = new ClipFiles(dir);
         this._historyLimit = historyLimit;
         this._maxAge = Infinity;
         this._undoTime = undoTime;
         this._retryDelay = retryDelay;
-        // Entries whose text can't be read now. They are kept for a later start.
+        // Entries whose text can't be read now are kept for a later start.
         this._unreadable = [];
-        // What undo() can bring back, oldest first.
         this._removals = [];
         this._callbacks = new Map();
         this._nextHandler = 1;
         this._unusedBlobs = new Set();
-        this._loaded = false;
+        this._isLoaded = false;
         this._dirty = false;
         this._saveId = 0;
         this._tidyId = 0;
@@ -56,8 +53,7 @@ export class Store {
         this._destroyed = false;
     }
 
-    // Removed clips are saved with the others, so that undo() still works after
-    // the screen was locked, which turns extensions off.
+    // The screen lock turns extensions off, so removed clips are saved too, for undo().
     destroy() {
         this._destroyed = true;
         this._callbacks.clear();
@@ -85,10 +81,10 @@ export class Store {
                         {...removal, clips: await this._readClips(removal.clips, blobs)});
                 }
             }
-            this._loaded = true;
-            await this._files.deleteUnused(blobs, this._usedBlobs());
+            this._isLoaded = true;
+            await this._files.deleteUnused(blobs, this._getUsedBlobs());
 
-            // What is too old to be undone must not stay in the index either.
+            // What cannot be undone any more must not stay on the disk.
             if (this._tidy() || this._removals.length < removals.length)
                 this._changed();
             else
@@ -139,7 +135,7 @@ export class Store {
             if (!clip || (!clip.pinned && kind !== 'image')) {
                 const stored = await this._writeBlobs(formats);
                 const size = kind === 'image' ? await this._readImageSize(stored) : {};
-                // The clip can have been removed while the files were written.
+                // It can have been removed while the files were written.
                 clip = this._findEqual(hash);
                 if (clip) {
                     this._release(clip);
@@ -157,7 +153,7 @@ export class Store {
         });
     }
 
-    // Names are unique: when an entry has this one already, it gets the new text.
+    // An entry with this name already gets the new text.
     addQuill(tag, text) {
         return enqueue(() => {
             this._requireLoaded();
@@ -203,14 +199,12 @@ export class Store {
         return this._removals.at(-1)?.deadline > Date.now();
     }
 
-    // Brings back the clips of the newest removal and returns their ids.
     undo() {
         if (!this.canUndo)
             return [];
         const {clips, order} = this._removals.pop();
         const ids = clips.map(({id}) => id);
-        // One that was only changed is still there. A text that it got since then
-        // goes to the history, so that it is not lost instead.
+        // A clip that was only changed is still there. Its newer text goes to the history.
         for (const {id, hash} of clips) {
             const current = this.get(id);
             if (!current)
@@ -225,7 +219,6 @@ export class Store {
                 this._place(current);
             }
         }
-        // Backwards, so that the clip that came after each one is already there.
         for (const clip of clips.toReversed())
             this._bringBack(clip, order);
         this._changed();
@@ -240,10 +233,9 @@ export class Store {
             this._remember(clip);
         clip.pinned = pinned;
         if (!pinned) {
-            // Only pinned clips have a tag or are notes.
             clip.tag = '';
             clip.note = false;
-            // Otherwise an old one would be cleared at once.
+            // Or auto-clear would drop an old one at once.
             clip.used = Date.now();
             this._discard(this.clips.filter(other =>
                 other !== clip && !other.pinned && other.hash === clip.hash));
@@ -309,9 +301,8 @@ export class Store {
             this._changed();
     }
 
-    // 0 keeps unpinned clips however old they are.
     setAutoClearDays(days) {
-        this._maxAge = days > 0 ? days * DAY : Infinity;
+        this._maxAge = days > 0 ? days * DAY_MS : Infinity;
         if (this._tidy())
             this._changed();
     }
@@ -359,7 +350,7 @@ export class Store {
 
     // Without the saved clips, the next save would replace them.
     _requireLoaded() {
-        if (!this._loaded)
+        if (!this._isLoaded)
             throw new Error('The clips are not loaded');
     }
 
@@ -385,14 +376,13 @@ export class Store {
         this._place(clip);
     }
 
-    // Last of the pinned clips, or first of the others.
     _place(clip) {
         this.clips.splice(this.clips.indexOf(clip), 1);
         const firstUnpinned = this.clips.findIndex(({pinned}) => !pinned);
         this.clips.splice(firstUnpinned < 0 ? this.clips.length : firstUnpinned, 0, clip);
     }
 
-    // Lets undo() bring a clip back as it is now, before it loses its name or text.
+    // Lets undo() bring back a clip that loses its name or text.
     _remember(clip) {
         this._removals.push({
             clips: [{...clip}],
@@ -401,7 +391,7 @@ export class Store {
         });
     }
 
-    // The files stay until the removal can't be undone any more.
+    // Files stay until the removal cannot be undone any more.
     _removeUndoably(clips) {
         if (clips.length === 0)
             return;
@@ -414,7 +404,6 @@ export class Store {
         this._changed();
     }
 
-    // order has the ids of all clips from before the removal.
     _bringBack(clip, order) {
         // Names are unique. Without its name, the clip is still pinned.
         if (clip.tag && this.quillNamed(clip.tag))
@@ -440,7 +429,6 @@ export class Store {
             return;
         removals.forEach(({clips}) => clips.forEach(clip => this._release(clip)));
         this._removals = this._removals.filter(removal => !removals.includes(removal));
-        // Files are deleted by a save.
         this._dirty = true;
     }
 
@@ -455,8 +443,8 @@ export class Store {
         blobsOf(clip).forEach(blob => this._unusedBlobs.add(blob));
     }
 
-    // Drops all that is too old or too much, and sets the timer for what is next to
-    // get too old. Returns whether something was dropped.
+    // Drops what is too old or too much, and sets the timer for the next time. Returns
+    // whether something was dropped.
     _tidy() {
         const now = Date.now();
         const expired = this._removals.filter(({deadline}) => deadline <= now);
@@ -470,19 +458,19 @@ export class Store {
 
         const next = Math.min(
             ...this._removals.map(({deadline}) => deadline),
-            ...unpinned.filter(clip => !excess.includes(clip)).map(({used}) => used + this._maxAge));
+            ...unpinned.filter(clip => !excess.includes(clip))
+                .map(({used}) => used + this._maxAge));
         this._setTidyTimer(next - now);
         return expired.length + excess.length > 0;
     }
 
-    // No timer runs while nothing can get too old.
     _setTidyTimer(delay) {
         if (this._tidyId)
             GLib.Source.remove(this._tidyId);
         this._tidyId = 0;
         if (delay === Infinity || this._destroyed)
             return;
-        // In seconds, because a year in milliseconds is too large a number here.
+        // Not in milliseconds, of which a year has too many for a timeout.
         this._tidyId = GLib.timeout_add_seconds(PRIORITY, Math.ceil(delay / 1000), () => {
             this._tidyId = 0;
             if (this._tidy())
@@ -495,7 +483,7 @@ export class Store {
         this._tidy();
         this._dirty = true;
         this._notify();
-        this._saveIn(SAVE_DELAY);
+        this._saveIn(SAVE_DELAY_MS);
     }
 
     _saveIn(delay) {
@@ -514,7 +502,7 @@ export class Store {
     }
 
     async _save() {
-        if (!this._loaded || !this._dirty)
+        if (!this._isLoaded || !this._dirty)
             return;
 
         this._dirty = false;
@@ -533,7 +521,7 @@ export class Store {
             throw e;
         }
 
-        const used = this._usedBlobs();
+        const used = this._getUsedBlobs();
         for (const blob of unused) {
             this._unusedBlobs.delete(blob);
             if (!used.has(blob))
@@ -542,27 +530,26 @@ export class Store {
     }
 
     async _writeLongTexts() {
-        for (const clip of this._allClips()) {
+        for (const clip of this._getAllClips()) {
             const {text} = clip;
             if (text.length <= MAX_INDEX_TEXT || clip.textBlob)
                 continue;
             const blob = await this._files.writeBlob(encode(text));
-            // The clip can have been changed or dropped while the file was written.
-            if (clip.text === text && this._allClips().includes(clip))
+            // It can have been changed or dropped while the file was written.
+            if (clip.text === text && this._getAllClips().includes(clip))
                 clip.textBlob = blob;
             else
                 this._unusedBlobs.add(blob);
         }
     }
 
-    // Also those that undo() can bring back.
-    _allClips() {
+    _getAllClips() {
         return [...this.clips, ...this._removals.flatMap(({clips}) => clips)];
     }
 
-    _usedBlobs() {
+    _getUsedBlobs() {
         return new Set([
-            ...this._allClips().flatMap(blobsOf),
+            ...this._getAllClips().flatMap(blobsOf),
             ...this._unreadable.map(({textBlob}) => textBlob),
         ]);
     }
@@ -570,7 +557,6 @@ export class Store {
     async _writeBlobs(formats) {
         const stored = [];
         for (const {mime, bytes} of formats) {
-            // Plain text is kept as the text of the clip.
             if (mime.startsWith('text/plain') || mime === 'UTF8_STRING')
                 continue;
             const blob = await this._files.writeBlob(bytes);
@@ -586,13 +572,11 @@ export class Store {
                 this._files.blobPath(blob), null);
             return format ? {width, height} : {};
         } catch {
-            // The size is only shown to the user, so a clip is fine without it.
             return {};
         }
     }
 
-    // Like hashText(), but lets the Shell draw in between: 16 MiB in one go would
-    // freeze it for about 70 ms.
+    // Lets the Shell draw in between; 16 MiB at once would freeze it for 70 ms.
     async _hash(bytes) {
         const hashes = [];
         for (const hash of chunkHashes(bytes)) {
@@ -638,7 +622,7 @@ function newClip(kind, text, hash) {
     };
 }
 
-// The file could have been edited or damaged: keep only what is usable.
+// The file could have been edited or damaged.
 function validClips(entries, blobs) {
     const ids = new Set();
     const clips = [];
@@ -648,7 +632,7 @@ function validClips(entries, blobs) {
             typeof entry.hash !== 'string' || !Array.isArray(entry.formats))
             continue;
 
-        // Names not found in the blob directory include any that point outside it.
+        // This also refuses names that point outside of the blob directory.
         const formats = entry.formats.filter(format =>
             typeof format?.mime === 'string' && blobs.has(format.blob));
         if (!entry.text && formats.length === 0)
@@ -685,7 +669,6 @@ function validClips(entries, blobs) {
     return [...clips.filter(clip => clip.pinned), ...clips.filter(clip => !clip.pinned)];
 }
 
-// The form in which a clip is written to the index.
 function toEntry(clip) {
     return clip.textBlob ? {...clip, text: ''} : clip;
 }

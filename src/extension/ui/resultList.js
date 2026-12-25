@@ -12,14 +12,12 @@ import {
     createHeading, createLine, createSample, getSignature, showsWholeClip,
 } from './rows.js';
 
-// From stylesheet.css: the size of an emoji, and the least height of the parts
-// around the list.
+// As in stylesheet.css.
 const EMOJI_SIZE = 39;
 const OTHER_HEIGHT = 120;
 const SLIDE_DISTANCE = 16;
 
-// A list of rows and emoji with one selected item. It is made of lines: emoji
-// share one, everything else has its own.
+// A list of rows and emoji with one selected item. Emoji share a line.
 export class ResultList {
     // getClips returns all clips, in the order they are listed in.
     constructor({images, getClips, onSelect, onClick}) {
@@ -42,15 +40,12 @@ export class ResultList {
         this._selectedCell = null;
         this._lines = [];
         this._lineOfItem = [];
-        // Ids of the clips that are chosen to be pasted together. They stay chosen
-        // while a search hides them.
+        // Ids of the clips to paste together, also of those that a search hides.
         this._marked = new Set();
     }
 
-    // `width` is that of the list, `height` that of the whole popup.
     configure({compact, width, height}) {
         this._options.compact = compact;
-        // The emoji share the whole width. What remains is left on both sides.
         this._columns = Math.floor(width / EMOJI_SIZE);
         this._options.cellWidth = Math.floor(width / this._columns);
         this._options.margin = (width - this._columns * this._options.cellWidth) / 2;
@@ -58,16 +53,13 @@ export class ResultList {
         this._height = height - OTHER_HEIGHT;
     }
 
-    // To be called when the popup is closed. Rows are kept, as most of them are
-    // shown again next time, but not the images, which take much memory.
+    // Images are dropped, as they take much memory. Rows are kept for the next time.
     release() {
         this._markSelected(null);
-        // Alt may be let go when the keys go to the app again.
         this.showBadges(false);
         this._view.destroyLines(({hasImage}) => hasImage);
     }
 
-    // Finishes the work that setItems() left for later.
     tidy() {
         this._view.tidy();
     }
@@ -76,7 +68,7 @@ export class ResultList {
         return this.items[this.selected] ?? null;
     }
 
-    // The marked clips, also those that the search hides, from top to bottom.
+    // From top to bottom.
     get marked() {
         return this._marked.size === 0 ? []
             : this._getClips().filter(({id}) => this._marked.has(id));
@@ -91,7 +83,7 @@ export class ResultList {
         this._onMarked();
     }
 
-    // Marks the next row as well, or takes back the last one when it goes back.
+    // Marks the next row as well, or takes back the last mark when going back.
     extendMarks(step) {
         const id = this.item?.clip?.id;
         const next = this.items[this.selected + step]?.clip?.id;
@@ -122,24 +114,22 @@ export class ResultList {
         built.setNumber?.(built.first, this._marked.has(this.items[built.first]?.clip?.id));
     }
 
-    // Whether the selected row leaves out part of its clip.
     get isCut() {
         return !showsWholeClip(this._selectedCell, this.item);
     }
 
-    // Where the middle of the selected row is on the stage when scrolling ends.
+    // On the stage, once scrolling has ended.
     get selectedY() {
         return this._view.getMiddle(this._lineOfItem[this.selected]);
     }
 
-    // The actor of an item, when it is in view or close to it.
     getCell(index) {
         const built = this._view.get(this._lineOfItem[index]);
         return built?.cells[index - built.first];
     }
 
-    // Selects the clip with the given id, or else the item at `fallback`. With
-    // `inPlace`, clips that were in the list before move to their new places.
+    // Selects the clip with the given id, or the item at `fallback`. With `inPlace`,
+    // clips that were listed before slide to their new places.
     setItems(items, {query = '', selectedId = null, fallback = 0, inPlace = false} = {}) {
         const {scale_factor: scale} = St.ThemeContext.get_for_stage(global.stage);
         this._view.setSize(this._width * scale, this._height * scale);
@@ -161,11 +151,11 @@ export class ResultList {
         this._view.hideSpare();
     }
 
-    select(index, animate = true) {
+    select(index, shouldAnimate = true) {
         this.selected = index;
         this._markSelected(null);
         if (index >= 0) {
-            this._view.reveal(this._lineOfItem[index], animate);
+            this._view.reveal(this._lineOfItem[index], shouldAnimate);
             this._markSelected(this.getCell(index));
         }
         this._onSelect(this._selectedCell?.accessible_name ?? '');
@@ -177,7 +167,7 @@ export class ResultList {
 
         const number = this._lineOfItem[this.selected];
         const column = this.selected - this._lines[number].first;
-        // Headings are lines too, but nothing in them can be selected.
+        // Headings are lines without items.
         const lines = this._lines.filter(({items}) => items.length > 0);
         const current = lines.indexOf(this._lines[number]);
         const target = Math.max(0, Math.min(current + step, lines.length - 1));
@@ -191,7 +181,6 @@ export class ResultList {
             this.select(this.selected + step);
     }
 
-    // Shows that other results have come from one side.
     slideIn(direction) {
         const isMoving = this.actor.get_transition('translation-x') !== null;
         if (!isMoving)
@@ -199,10 +188,9 @@ export class ResultList {
         this.actor.ease({opacity: 255, translation_x: 0, ...SOFTLY});
     }
 
-    // Rows always show their number, but it would clutter the emoji.
-    showBadges(visible) {
+    showBadges(isVisible) {
         this._view.builtLines.forEach(({badges}) =>
-            badges.forEach(badge => (badge.visible = visible)));
+            badges.forEach(badge => (badge.visible = isVisible)));
     }
 
     get isAtLineStart() {
@@ -214,16 +202,16 @@ export class ResultList {
         return (line?.first ?? this.items.length) === this.selected + 1;
     }
 
-    // Heights depend on the theme and the size of text, and are measured again
-    // when one of them has changed.
+    // Heights depend on the theme and the font.
     _measureHeights(scale) {
         const theme = St.ThemeContext.get_for_stage(global.stage).get_theme();
         const font = this.actor.get_theme_node().get_font().to_string();
         const {compact} = this._options;
-        const old = this._heights;
-        if (old.theme === theme && old.font === font && old.compact === compact && old.scale === scale)
+        const previous = this._heights;
+        if (previous.theme === theme && previous.font === font &&
+            previous.compact === compact && previous.scale === scale)
             return;
-        // Nothing has a style, and so a height, while the list is hidden.
+        // A hidden list has no style, and so no height.
         this.actor.show();
         this._heights = {
             theme,
@@ -236,16 +224,14 @@ export class ResultList {
         };
     }
 
-    // Returns [{first, items, height}], `first` being the index of the first item.
-    // A heading is a line with a `heading` and without items.
+    // Returns [{first, items, height}], or {heading} in place of items for a heading.
     _splitIntoLines(items) {
         const lines = [];
         items.forEach((item, index) => {
             const isEmoji = item.type === 'emoji';
             const above = items[index - 1];
             if (above && isEmoji !== (above.type === 'emoji')) {
-                // Rows tell what they are themselves, so a heading is only
-                // needed where they meet the emoji.
+                // Only the emoji need a heading; rows say what they are.
                 const heading = {
                     emoji: _('Emoji'), clip: _('Clipboard'), quill: _('Quill'),
                 }[item.type];
@@ -272,8 +258,7 @@ export class ResultList {
 
         const built = createLine(line, this._options);
         built.cells.forEach((cell, column) => {
-            // Follow motion instead of hover, so that a pointer that rests where
-            // the popup opens or scrolls does not take over the selection.
+            // Not hover: a pointer at rest must not take over the selection.
             cell.connect('motion-event', () => {
                 if (built.first + column !== this.selected)
                     this._selectInPlace(built.first + column);
@@ -291,7 +276,6 @@ export class ResultList {
         return built;
     }
 
-    // Lines are used again for other places in the list.
     _onPlaced(built, {first, items}) {
         built.first = first;
         this._syncNumber(built);
@@ -302,7 +286,6 @@ export class ResultList {
             built.cells.forEach(cell => cell.remove_style_pseudo_class('selected'));
     }
 
-    // Without scrolling, as the pointer is there.
     _selectInPlace(index) {
         this.selected = index;
         this._view.keep(this._lineOfItem[index]);

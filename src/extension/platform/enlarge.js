@@ -1,9 +1,8 @@
 #!/usr/bin/env -S gjs -m
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Scales the PNG on stdin to the given width and height and writes it to
-// stdout. GdkPixbuf's "async" loader decodes and scales on the main thread, so
-// screenText.js runs this as a process to keep the Shell responsive.
+// Scales the PNG on stdin and writes it to stdout. Even GdkPixbuf's async loader
+// decodes on the main thread, so this runs in a process of its own.
 
 import GdkPixbuf from 'gi://GdkPixbuf';
 import GioUnix from 'gi://GioUnix';

@@ -53,12 +53,14 @@ function countItems(count) {
 }
 
 function existingUris(tiles) {
-    return tiles.filter(tile => !tile.missing).map(tile => tile.uri);
+    return tiles.filter(tile => !tile.isMissing).map(tile => tile.uri);
 }
 
-// These come before the widget's own keys. FlowBox, for one, keeps Escape.
+// They run before the widget's own keys; FlowBox, for one, keeps Escape.
 function addShortcuts(widget, shortcuts) {
-    const controller = new Gtk.ShortcutController({propagation_phase: Gtk.PropagationPhase.CAPTURE});
+    const controller = new Gtk.ShortcutController({
+        propagation_phase: Gtk.PropagationPhase.CAPTURE,
+    });
     for (const [trigger, callback] of Object.entries(shortcuts)) {
         controller.add_shortcut(new Gtk.Shortcut({
             trigger: Gtk.ShortcutTrigger.parse_string(trigger),
@@ -112,8 +114,7 @@ class Shelf {
         box.append(this._createGrid());
         this._itemsBox = box;
 
-        // The hint covers the items while something is dragged over them, and
-        // is all there is to see on an empty shelf.
+        // Covers the items during a drag, and is all there is on an empty shelf.
         const hint = this._createHint();
         this._content = new Gtk.Overlay({child: box, css_classes: ['content']});
         this._content.add_overlay(hint);
@@ -141,7 +142,6 @@ class Shelf {
         this._clipboard.connect('notify::local',
             () => send('clipboard', {active: this._clipboard.local}));
 
-        // The Shell gives the window the keyboard only when the user opened it.
         this._window.connect('notify::is-active', () => {
             if (this._window.is_active)
                 this._focusTile(0);
@@ -152,7 +152,6 @@ class Shelf {
         });
     }
 
-    // All of it is about the selected items, or everything when none is selected.
     _createHeader() {
         this._countLabel = new Gtk.Label();
         const handle = new Gtk.Box({
@@ -198,10 +197,10 @@ class Shelf {
         });
         this._grid.connect('selected-children-changed', () => this._syncHeader());
 
-        // By default these keys also change the selection, which would undo one
-        // made with Space. Shift with the arrows still extends it.
-        const chosen = () => this._chosen(this._grid.get_focus_child());
-        const move = (step, count) => () => this._grid.emit('move-cursor', step, count, false, true);
+        // By default, these keys also change the selection.
+        const chosen = () => this._selectedOr(this._grid.get_focus_child());
+        const move = (step, count) => () =>
+            this._grid.emit('move-cursor', step, count, false, true);
         addShortcuts(this._grid, {
             'Left': move(Gtk.MovementStep.VISUAL_POSITIONS, -1),
             'Right': move(Gtk.MovementStep.VISUAL_POSITIONS, 1),
@@ -272,10 +271,9 @@ class Shelf {
                 onRemove: () => this._remove([tile]),
             });
             const source = this._addDragSource(tile,
-                () => tile.is_selected() ? this._chosen(tile) : [tile]);
-            // The grid would take a quick drag for drawing a box around tiles, so
-            // the tile claims the press, for a click as well as for a drag.
-            source.group(tile.click);
+                () => tile.is_selected() ? this._selectedOr(tile) : [tile]);
+            // Claims the press, or the grid would take a quick drag for a selection box.
+            source.group(tile.clickGesture);
             source.connect('begin', () => {
                 const [, x, y] = source.get_point(null);
                 source.set_state(tile.isOnRemoveButton(x, y)
@@ -323,8 +321,7 @@ class Shelf {
             this._grid.select_child(tile);
     }
 
-    // The selected tiles, or the given one when none is selected.
-    _chosen(tile) {
+    _selectedOr(tile) {
         const selected = this._grid.get_selected_children();
         return selected.length > 0 ? selected : [tile];
     }
@@ -347,7 +344,7 @@ class Shelf {
         }
     }
 
-    // The focus moves on to the next item that stays.
+    // The focus moves on to the next item.
     _remove(tiles) {
         const index = this._grid.get_focus_child()?.get_index();
         const before = tiles.filter(tile => tile.get_index() < index).length;
@@ -371,7 +368,6 @@ class Shelf {
             send('paste', {uris});
     }
 
-    // Takes what a drop or the clipboard holds.
     async _add(source) {
         let added = false;
         try {
@@ -421,7 +417,7 @@ class Shelf {
             actions: Gdk.DragAction.COPY,
             formats: acceptedFormats(),
         });
-        // get_drag() is set when the drag started on the shelf itself.
+        // From the shelf itself.
         target.connect('accept', (_target, drop) =>
             !drop.get_drag() && drop.formats.match(target.formats));
         target.connect('drag-enter', () => {
@@ -451,7 +447,6 @@ async function readCommands(shelf, loop) {
     });
     for (;;) {
         const [line] = await input.read_line_async(GLib.PRIORITY_DEFAULT, null);
-        // The Shell has gone or dropped the pipe.
         if (line === null)
             break;
         const {cmd, active, color, dark} = JSON.parse(line);
@@ -475,7 +470,7 @@ async function readCommands(shelf, loop) {
 
 GLib.set_prgname('satchel-shelf');
 Adw.init();
-// Set for this process only, not for the apps that are opened from it.
+// Not for the apps that are opened from here.
 GLib.unsetenv('GDK_BACKEND');
 const css = new Gtk.CssProvider();
 css.load_from_path(GLib.build_filenamev([shelfDir, 'style.css']));

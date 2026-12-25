@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Part of the list kept free for each later section, however long the first one is.
+// Share of the results kept free for each later section.
 const RESERVED_SHARE = 1 / 6;
 
 // Only the start of a long clip is searched, so that typing never stalls the Shell.
@@ -24,7 +24,6 @@ export const FILTERS = [
 // Followed by slashes, "file:" is the start of an address.
 const FILTER_PREFIX = new RegExp(`^\\s*(${FILTERS.map(({id}) => id).join('|')}):(?!//)`, 'i');
 
-// Clip -> {tag, text, foldedTag, foldedText}
 const cache = new WeakMap();
 
 function isAscii(text) {
@@ -40,7 +39,6 @@ export function fold(text) {
     return lower.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replaceAll('’', "'");
 }
 
-// Two Quill names are the same when these are.
 export function foldName(tag) {
     return fold(tag.trim());
 }
@@ -60,7 +58,6 @@ function indexed(clip) {
     return entry;
 }
 
-// Splits a query into the filters it starts with and its folded words.
 function parseQuery(query) {
     const filters = [];
     for (let match = query.match(FILTER_PREFIX); match; match = query.match(FILTER_PREFIX)) {
@@ -113,8 +110,7 @@ export function findMatches(text, query) {
     return matches;
 }
 
-// Where the character behind each index of the folded text starts in the original,
-// followed by the end of the text.
+// Maps indices of the folded text to the original, with its end added.
 function originalIndices(source) {
     const indices = [];
     let start = 0;
@@ -127,12 +123,12 @@ function originalIndices(source) {
     return [...indices, start];
 }
 
-// Done ahead of time, this makes the first search as quick as the others.
+// Indexes the clips ahead of the first search.
 export function buildIndex(clips) {
     clips.forEach(indexed);
 }
 
-// tabs lists the sections that may show up when scope is 'all'.
+// `tabs` are the sections that `scope` "all" may show.
 export function search({
     query, scope, first, clips, emoji, limit = 60, tabs = ['clipboard', 'quill', 'emoji'],
 }) {
@@ -147,8 +143,7 @@ export function search({
         order = first === 'quill'
             ? ['quill', 'emoji', 'clipboard'] : ['clipboard', 'quill', 'emoji'];
         order = order.filter(name => tabs.includes(name));
-        // Without a query, only show what the shortcut was meant to open. Quill
-        // entries come after the clips, so that they are not in the way.
+        // Without a query, only what the shortcut is meant to open, and Quill at the end.
         if (isBrowsing) {
             const shown = {quill: ['quill', 'emoji'], clipboard: ['clipboard', 'quill']};
             order = order.filter(name => (shown[order[0]] ?? [order[0]]).includes(name));
@@ -175,11 +170,10 @@ export function search({
         results.push(...matches.slice(0, Math.max(limit - results.length - reserved, 0)));
     });
 
-    // Tag matches go above everything else; the stable sort keeps the sections.
     return results.sort((a, b) => a.rank - b.rank).map(({result}) => result);
 }
 
-// Best matches first: 0 is the exact tag, 1 the start of the tag, NO_RANK the rest.
+// Ranks: 0 is the exact name, 1 the start of a name, NO_RANK the rest.
 function rankClips(clips, type, words) {
     // Opening the popup must not wait for the index.
     if (words.length === 0)

@@ -34,19 +34,15 @@ const COMMON = [
     '🚌', '🚲', '⏰', '🚨', '⚠️', '❓', '❗', '➡️', '🎯', '👶', '🌳', '🎄', '☺️',
 ];
 
-// Added to the place in the list above; a lower sum is better.
 const EXACT_NAME = -50;
 const WORD_START = 50;
 const ONLY_KEYWORD = 10;
-// More than any amount of use makes up for.
 const INSIDE_WORD = 100 * COMMON.length;
-// Three uses in a row lift an emoji that is not in the list to its top.
 const PER_USE = -COMMON.length / 2.5;
 
-// All use counts fade with every use, so what is not used any more sinks again.
-// That also limits how many are kept: about 75.
+// Every use lets all counts fade, which also limits how many are kept, to about 75.
 const FADE = 0.97;
-const FADED = 0.1;
+const MIN_USAGE = 0.1;
 
 export class EmojiIndex {
     constructor() {
@@ -57,7 +53,7 @@ export class EmojiIndex {
 
     async load(file) {
         const [contents] = await file.load_contents_async(null);
-        const common = new Map(COMMON.map((c, index) => [c, index]));
+        const common = new Map(COMMON.map((character, index) => [character, index]));
         this._entries = JSON.parse(new TextDecoder().decode(contents)).map(
             ({c, n, k, g}) => {
                 // Spaces around every word let includes() find whole words
@@ -78,16 +74,15 @@ export class EmojiIndex {
             .map(entry => entry.result);
     }
 
-    use(c) {
-        const usage = {[c]: 0, ...this.usage};
+    use(character) {
+        const usage = {[character]: 0, ...this.usage};
         for (const used of Object.keys(usage))
             usage[used] *= FADE;
-        usage[c]++;
+        usage[character]++;
         this.usage = Object.fromEntries(
-            Object.entries(usage).filter(([, count]) => count >= FADED));
+            Object.entries(usage).filter(([, count]) => count >= MIN_USAGE));
     }
 
-    // An empty query lists what was used, then the common emoji, then all others.
     search(query, limit) {
         const words = splitWords(query);
         if (words.length === 0 && query.trim())
@@ -110,13 +105,12 @@ export class EmojiIndex {
                 score += ONLY_KEYWORD;
             matches.push({result, score});
         }
-        // The sort is stable, so the table's own order decides the rest.
         matches.sort((a, b) => a.score - b.score);
         return matches.slice(0, limit).map(({result}) => result);
     }
 }
 
-// Hyphens and the like separate words, so that "thumbs-up" finds "thumbs up".
+// So that "thumbs-up" finds "thumbs up".
 function splitWords(text) {
     return fold(text).split(/[\s:,.“”()-]+/).filter(word => word);
 }

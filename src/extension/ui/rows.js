@@ -14,14 +14,11 @@ import {clipDetails, clipTitle, kindIcon, kindName} from './details.js';
 import {DIM_OPACITY, createDimLabel, createLabel} from './labels.js';
 import {RoundedImage} from './roundedImage.js';
 
-// Alt+1 to Alt+9 choose one of the first results.
-const NUMBERED = 9;
-// The size of the icon column in stylesheet.css.
+const QUICK_PICKS = 9;
 const THUMBNAIL_SIZE = 32;
 const COMPACT_THUMBNAIL_SIZE = 24;
 const THUMBNAIL_RADIUS = 6;
 
-// Shows the middle of the image as a square.
 function createThumbnail(clip, images, size) {
     const {scale_factor: scale} = St.ThemeContext.get_for_stage(global.stage);
     const picture = new Clutter.Actor({x_expand: true, y_expand: true});
@@ -63,7 +60,6 @@ function createClipIcon(clip, {images, compact}) {
     return createIcon(kindIcon(clip));
 }
 
-// Every row has the same columns: icon, text, and small things on the right.
 function createRow(name, icon, text, ...extras) {
     icon.set({x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
     text.set({x_expand: true, y_align: Clutter.ActorAlign.CENTER});
@@ -95,7 +91,6 @@ function createClipRow({type, clip}, options) {
 
     const labels = new St.BoxLayout({
         style_class: 'satchel-row-text',
-        // In compact rows, a Quill entry has its value beside the name.
         orientation: compact ? Clutter.Orientation.HORIZONTAL : Clutter.Orientation.VERTICAL,
     });
     labels.add_child(createLabel(title, isQuill ? 'satchel-quill-name' : '', query));
@@ -119,13 +114,15 @@ function createClipRow({type, clip}, options) {
     const number = createDimLabel('', 'satchel-number');
     extras.push(number);
 
-    const name = [title, details, isQuill ? kindName(clip) : clip.tag, clip.pinned ? _('Pinned') : ''];
+    const name = [
+        title, details, isQuill ? kindName(clip) : clip.tag, clip.pinned ? _('Pinned') : '',
+    ];
     const row = createRow(name.filter(part => part).join(', '),
         createClipIcon(clip, options), labels, ...extras);
     return {
         row,
         setNumber: (index, isMarked) => {
-            number.text = isMarked ? '✓' : index < NUMBERED ? `${index + 1}` : '';
+            number.text = isMarked ? '✓' : index < QUICK_PICKS ? `${index + 1}` : '';
             if (isMarked)
                 row.add_style_class_name('satchel-marked');
             else
@@ -135,14 +132,15 @@ function createClipRow({type, clip}, options) {
 }
 
 // Whether a row shows the whole clip, so that a preview would add nothing. Its
-// width tells, as a new row has no layout yet that could say whether it was cut.
+// width tells, as a new row has no layout yet.
 export function showsWholeClip(row, {type, clip}) {
     if (clip.kind === 'image' || clip.kind === 'files')
         return false;
     const [title, details] = row.child.get_child_at_index(1).get_children();
     const {clutter_text: text} = type === 'quill' ? details : title;
     return text.text === clip.text.trim() &&
-        row.child.get_preferred_width(-1)[1] <= row.width - row.get_theme_node().get_horizontal_padding();
+        row.child.get_preferred_width(-1)[1] <=
+            row.width - row.get_theme_node().get_horizontal_padding();
 }
 
 function createActionRow({action}) {
@@ -161,7 +159,6 @@ function createEmojiCell({emoji}, cellWidth) {
     });
 }
 
-// The number in the corner of an emoji, shown while Alt is held.
 function addBadge(cell, index) {
     const glyph = cell.label;
     const box = new St.Widget({layout_manager: new Clutter.BinLayout()});
@@ -185,23 +182,22 @@ function addBadge(cell, index) {
     return badge;
 }
 
-// Two lines with the same signature look the same, except for their numbers.
+// Lines with the same signature look the same, except for their numbers.
 export function getSignature({first, items}, {query, compact, cellWidth, margin}) {
     const [{type, clip, action}] = items;
     if (type === 'emoji') {
-        const numbers = first < NUMBERED ? first : '';
+        const numbers = first < QUICK_PICKS ? first : '';
         return [type, cellWidth, margin, numbers, ...items.map(({emoji}) => emoji.c)].join(' ');
     }
     if (type === 'action')
         return [type, action.label, action.icon, action.shortcut].join('\n');
     return [
-        type, clip.id, clip.hash, clip.tag, clip.pinned, clip.note, clipDetails(clip), query, compact,
+        type, clip.id, clip.hash, clip.tag, clip.pinned, clip.note, clipDetails(clip), query,
+        compact,
     ].join('\n');
 }
 
-// Builds one line of the list. Returns its actor, one cell per item, the numbers
-// that Alt shows, and for clips a function that sets the number of the row, or the
-// check mark when it is one of several to paste.
+// Returns {actor, cells, badges}. A clip also has setNumber() and hasImage.
 export function createLine({first, items}, options) {
     const [item] = items;
     if (item.type === 'action') {
@@ -217,7 +213,7 @@ export function createLine({first, items}, options) {
     const actor = new St.BoxLayout({style: `padding: 0 ${options.margin}px;`});
     const cells = items.map(other => createEmojiCell(other, options.cellWidth));
     cells.forEach(cell => actor.add_child(cell));
-    const badges = cells.slice(0, Math.max(0, NUMBERED - first))
+    const badges = cells.slice(0, Math.max(0, QUICK_PICKS - first))
         .map((cell, column) => addBadge(cell, first + column));
     return {actor, cells, badges};
 }

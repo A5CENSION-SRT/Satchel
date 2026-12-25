@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//
-// The file that Quill entries are exported to and imported from, as bytes.
 
 import {foldName} from './search.js';
 
@@ -20,7 +18,7 @@ export function exportQuills(quills) {
     return bytes;
 }
 
-// Throws an error with a message fit to show when anything in the file is wrong.
+// Throws an Error whose message can be shown to the user.
 export function parseQuills(bytes) {
     if (bytes.length > MAX_BACKUP_SIZE)
         throw new Error('The backup is too large');
@@ -29,7 +27,7 @@ export function parseQuills(bytes) {
     try {
         backup = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes));
     } catch {
-        // Handled like any other file that is not a backup.
+        // Reported below.
     }
     if (backup?.format !== FORMAT || !Array.isArray(backup.entries))
         throw new Error('This is not a backup of Quill entries');

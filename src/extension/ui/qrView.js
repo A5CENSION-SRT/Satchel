@@ -11,21 +11,17 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 
 Gio._promisify(GnomeQR, 'generate_qr_code_async');
 
-// The most bytes that fit into the largest QR code.
 const MAX_BYTES = 2953;
-// The empty border that readers need, and the smallest module they can make out
-// on a screen.
+// Readers need an empty border, and modules of this size on a screen.
 const QUIET_ZONE = 4;
 const MIN_MODULE = 3;
 // Room for the round corners of the paper, which must not cut into that border.
 const CORNERS = 12;
 
-// Shows a text as a QR code, dark on white in every style.
 export class QrView {
     constructor({onKeyPress, onResize}) {
         this._onResize = onResize;
         this._cancellable = null;
-        // Width and height in CSS pixels.
         this.side = 0;
 
         this.actor = new St.BoxLayout({
@@ -102,11 +98,9 @@ export class QrView {
             ? Pango.EllipsizeMode.END : Pango.EllipsizeMode.NONE;
     }
 
-    // Every module takes the same whole number of pixels, so that all edges are
-    // sharp.
+    // Whole-pixel modules keep every edge sharp.
     _draw({pixels, count}, side) {
         const resourceScale = global.stage.get_resource_scale();
-        // Pixels of the screen for one CSS pixel.
         const scale = resourceScale *
             St.ThemeContext.get_for_stage(global.stage).scale_factor;
         const total = count + 2 * QUIET_ZONE;
@@ -124,8 +118,8 @@ export class QrView {
     }
 }
 
-// Returns one pixel per module, or null when the text does not fit. The errors
-// are dropped because their message repeats the whole text.
+// Returns one pixel per module, or null when the text does not fit. Errors are
+// dropped, as their message repeats the whole text.
 async function generate(text, cancellable) {
     if (text.length > MAX_BYTES)
         return null;

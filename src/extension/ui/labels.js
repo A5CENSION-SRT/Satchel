@@ -6,11 +6,10 @@ import St from 'gi://St';
 
 import {findMatches} from '../lib/search.js';
 
-// Secondary text is dimmed by opacity, which suits every theme's text colour.
+// Dimmed by opacity, so that it suits every theme's text colour.
 export const DIM_OPACITY = 170;
 
-// Shows the text with the parts that match the query in bold and underlined,
-// which stands out in every theme.
+// Bold and underlined matches, which stand out in every theme.
 export function setHighlightedText(label, text, query) {
     const matches = query ? findMatches(text, query) : [];
     if (matches.length === 0) {
@@ -29,7 +28,6 @@ export function setHighlightedText(label, text, query) {
     label.clutter_text.set_markup(markup + GLib.markup_escape_text(text.slice(position), -1));
 }
 
-// A label on one line, shortened when there is no room.
 export function createLabel(text, styleClass = '', query = '') {
     const label = new St.Label({style_class: styleClass});
     label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
@@ -43,7 +41,6 @@ export function createDimLabel(text, styleClass, query) {
     return label;
 }
 
-// The name above a field of a form.
 export function createFieldName(text) {
     return createDimLabel(text, 'satchel-field-name');
 }

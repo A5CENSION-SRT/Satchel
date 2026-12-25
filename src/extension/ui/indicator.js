@@ -38,7 +38,8 @@ class SatchelIndicator extends PanelMenu.Button {
         this._addAction(_('Shelf'), onToggleShelf);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        this._collectItem = new PopupMenu.PopupSwitchMenuItem(_('Collect Copies'), stack.collecting);
+        this._collectItem = new PopupMenu.PopupSwitchMenuItem(
+            _('Collect Copies'), stack.collecting);
         this._collectItem.connect('toggled', (_item, state) => {
             stack.collecting = state;
         });
@@ -68,8 +69,7 @@ class SatchelIndicator extends PanelMenu.Button {
         super.destroy();
     }
 
-    // Closes the menu before the action runs, so that its grab does not get in
-    // the way of the popup or the screen area selection.
+    // Closes the menu first, so that its grab does not block the popup or the screen selection.
     _addAction(label, callback) {
         this.menu.addAction(label, () => {
             this.menu.close(PopupAnimation.NONE);
@@ -82,8 +82,7 @@ class SatchelIndicator extends PanelMenu.Button {
             ? new Gio.ThemedIcon({name: 'view-conceal-symbolic'}) : this._satchelIcon;
     }
 
-    // As wide as it is high, so that the highlight is a circle, unless there is a
-    // number beside the icon.
+    // Square, so that the highlight is a circle, unless a count is shown.
     _syncWidth() {
         this.width = this._countLabel.visible ? -1 : Main.panel.height;
     }

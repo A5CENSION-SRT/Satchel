@@ -7,9 +7,8 @@ function contains(outer, x, y) {
         y >= outer.y && y <= outer.y + outer.height;
 }
 
-// Knows where the caret of the focused app is. It follows typing and clicks.
-// After InputMethod.commit() GTK reports the position from before the commit,
-// until the next key press.
+// Follows the caret of the focused app. After InputMethod.commit(), GTK reports the old
+// place until the next key press.
 export class Caret {
     constructor() {
         this._window = null;
@@ -23,7 +22,6 @@ export class Caret {
         this._window = null;
     }
 
-    // The caret, or the pointer when the app does not report a caret.
     getAnchor() {
         const [x, y] = global.get_pointer();
         return this._getCaret() ?? {x, y, width: 0, height: 0};
@@ -34,8 +32,7 @@ export class Caret {
         if (global.stage.get_key_focus())
             return;
         this._window = global.display.focus_window;
-        // Kept relative to the window, because an app does not report it again
-        // when its window is moved, tiled or maximized.
+        // Relative to the window, as an app does not report it again when that moves.
         const frame = this._window?.get_frame_rect();
         this._rect = frame && {
             x: rect.get_x() - frame.x,

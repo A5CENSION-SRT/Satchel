@@ -12,17 +12,15 @@ import {createMessage, show} from './messages.js';
 
 const IBUS_EMOJI_SCHEMA = 'org.freedesktop.ibus.panel.emoji';
 
-// What the user has been told since login. It is kept outside the class,
-// because the Shell turns extensions off and on again with the screen lock.
+// Kept outside of the class, as the screen lock turns extensions off and on.
 const told = new Set();
 
-// The same keys can be written in more than one way.
+// The same keys can be written in several ways.
 function parse(accelerator) {
     const [keyval, modifiers] = IBus.accelerator_parse(accelerator);
     return keyval ? `${keyval}+${modifiers}` : null;
 }
 
-// "<Super>period" becomes "Super+."
 function getLabel(accelerator) {
     const [keyval] = IBus.accelerator_parse(accelerator);
     const char = IBus.keyval_to_unicode(keyval);
@@ -30,8 +28,7 @@ function getLabel(accelerator) {
     return [...accelerator.matchAll(/<(\w+)>/g)].map(([, name]) => name).concat(key).join('+');
 }
 
-// Asking for the keys is the only way to learn whether something in the Shell
-// or another app has them.
+// Only asking for the keys tells whether something else has them.
 function isFree(accelerator) {
     const action = global.display.grab_accelerator(accelerator, Meta.KeyBindingFlags.NONE);
     if (action === Meta.KeyBindingAction.NONE)
@@ -79,7 +76,7 @@ export class Shortcuts {
 
         const wanted = this._settings.get_strv(name).filter(parse);
         const free = wanted.filter(isFree);
-        // Keys that are taken would go to either side, depending on chance.
+        // Otherwise chance would decide who gets the keys.
         if (free.length > 0) {
             Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
                 Shell.ActionMode.NORMAL | Shell.ActionMode.POPUP, this._handlers[name]);
@@ -95,9 +92,8 @@ export class Shortcuts {
             _('Settings'), this._openPrefs);
     }
 
-    // IBus opens its emoji picker with Super+. and Super+; while a text field has
-    // the focus, before the Shell sees the keys. Satchel takes those it uses, and
-    // notes them in its own settings, to give them back even after a crash.
+    // IBus opens its emoji picker with Super+. and Super+; before the Shell sees the keys.
+    // Those that Satchel takes are noted, to give them back even after a crash.
     _shareWithIBus(names) {
         if (!this._ibusSettings)
             return;
@@ -127,8 +123,7 @@ export class Shortcuts {
         }
     }
 
-    // The build for extensions.gnome.org sets no shortcuts. Someone who has
-    // cleared them has set the value, and needs no hint.
+    // The build for extensions.gnome.org sets no shortcuts. Cleared ones need no hint.
     _checkUnset() {
         const names = Object.keys(this._handlers);
         if (names.some(name => this._settings.get_strv(name).length > 0 ||

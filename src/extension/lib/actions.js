@@ -2,11 +2,10 @@
 
 import {parsePhone} from './phone.js';
 
-// The menu tries every action to see which apply; on longer texts that would be
-// slow enough to notice.
+// Trying every action on a longer text is slow enough to notice.
 const MAX_LENGTH = 50000;
 
-// Each run() gets the clip's text and returns null when it does not apply.
+// run(text, kind) returns null when the action does not apply.
 const ACTIONS = [
     {
         id: 'open-link',
@@ -89,7 +88,6 @@ function changed(text, result) {
 }
 
 function formatJson(text) {
-    // Bare numbers and strings are valid JSON too, but have nothing to format.
     if (!/^\s*[{[]/.test(text))
         return null;
     try {
@@ -102,8 +100,8 @@ function formatJson(text) {
     }
 }
 
-// Recognises #hex, rgb() and hsl(). Always returns rgba(), because the Shell's
-// CSS parser knows fewer notations than web browsers.
+// Parses #hex, rgb() and hsl(). Always returns rgba(), since the Shell's CSS
+// parser knows fewer notations than web browsers.
 export function parseColor(text) {
     const color = text.trim().toLowerCase();
 
@@ -129,7 +127,6 @@ export function parseColor(text) {
         fraction(parts[2], 100)), alpha);
 }
 
-// '50%', or a number out of max, as 0 to 1.
 function fraction(part, max) {
     const value = parseFloat(part) / (part.endsWith('%') ? 100 : max);
     return Math.min(Math.max(value, 0), 1);
@@ -137,10 +134,11 @@ function fraction(part, max) {
 
 // The conversion given in the CSS Color specification.
 function hslToRgb(hue, saturation, lightness) {
-    const channel = n => {
-        const k = ((n + hue / 30) % 12 + 12) % 12;
-        const a = saturation * Math.min(lightness, 1 - lightness);
-        return 255 * (lightness - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+    const channel = offset => {
+        const position = ((offset + hue / 30) % 12 + 12) % 12;
+        const amplitude = saturation * Math.min(lightness, 1 - lightness);
+        return 255 * (lightness - amplitude *
+            Math.max(-1, Math.min(position - 3, 9 - position, 1)));
     };
     return [channel(0), channel(8), channel(4)];
 }

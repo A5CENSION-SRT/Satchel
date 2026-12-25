@@ -12,17 +12,14 @@ import {fitImage} from './images.js';
 import {createDimLabel, createLabel, setHighlightedText} from './labels.js';
 import {RoundedImage} from './roundedImage.js';
 
-// Long texts are laid out in parts while they are scrolled. One part fills the
-// card and is quick enough to follow the selection in every frame.
+// Long texts are laid out in parts of this many characters, to keep each frame quick.
 const CHUNK = 1500;
-// A line longer than this takes the full width in any case. Measuring how wide it
-// would be on its own takes longer than laying it out.
+// A longer line takes the full width. Measuring its natural width costs more
+// than laying it out.
 const LONG_LINE = 120;
-// The part of the height an image may take, so that the lines below it fit.
 const IMAGE_SHARE = 0.6;
 
-// What the card beside the popup shows: the text or image of the selected item,
-// with a line about it, or all that is known about it.
+// The card beside the popup: the whole text or image, or all details.
 export class Preview {
     constructor({images}) {
         this._images = images;
@@ -81,20 +78,19 @@ export class Preview {
         this.actor.add_child(this._factBox);
     }
 
-    // The most room there is within the card, and beside it for the scroll bar, in
-    // pixels of the stage. `radius` is that of the corners of an image.
+    // In stage pixels. `lane` is for the scroll bar, `radius` for the corners of an image.
     setLimits({width, height, lane, radius}) {
         const {scale_factor: scale} = St.ThemeContext.get_for_stage(global.stage);
         this._maxWidth = width;
         this._maxHeight = height;
         this._lane = lane;
         this._radius = radius;
-        this.actor.style = `max-width: ${(width + lane) / scale}px; max-height: ${height / scale}px;`;
+        this.actor.style =
+            `max-width: ${(width + lane) / scale}px; max-height: ${height / scale}px;`;
     }
 
-    // A scroll view leaves out the width of its bar when it tells its height, so a
-    // text needs that much more room or it is taken to wrap. One pixel is for
-    // rounding.
+    // A scroll view measures its height without its bar, so text needs more room not to
+    // wrap. One pixel is for rounding.
     get spareWidth() {
         return this._scroll.visible ? this._lane + 1 : 0;
     }
@@ -145,7 +141,6 @@ export class Preview {
     }
 
     _summarise(clip) {
-        // "2 files" says what they are already.
         const kind = clip.kind === 'files' ? '' : kindName(clip);
         return [kind, ...measure(clip), clip.app].filter(part => part).join(', ');
     }
@@ -182,8 +177,6 @@ export class Preview {
         };
     }
 
-    // Text
-
     _createChunk() {
         const label = new St.Label({x_expand: true});
         label.clutter_text.set({
@@ -195,7 +188,7 @@ export class Preview {
     }
 
     _showText(text) {
-        // No more text must be added while the old one is taken away.
+        // Clearing first stops _addChunk() from adding parts of the old text.
         this._text = '';
         this._scroll.vadjustment.value = 0;
         for (const chunk of this._chunks.get_children().slice(1))
@@ -219,7 +212,7 @@ export class Preview {
         this._chunks.add_child(label);
     }
 
-    // Ends at a line or word where possible, as the next part starts a line.
+    // Ends at a line or word break where possible.
     _takeChunk() {
         const chunk = this._text.slice(this._position, this._position + CHUNK);
         this._position += chunk.length;
@@ -240,7 +233,6 @@ export class Preview {
         return chunk;
     }
 
-    // Until the image is loaded, its place is kept free in its own proportions.
     _showImage(item) {
         this._picture.set_size(
             ...fitImage(item.clip, this._maxWidth, this._maxHeight * IMAGE_SHARE));

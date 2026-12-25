@@ -36,7 +36,8 @@ export class ScreenText {
         if (this._selectArea)
             return null;
         if (!GLib.find_program_in_path('tesseract'))
-            throw new Error(_('Install Tesseract to copy text from the screen (package tesseract-ocr)'));
+            throw new Error(_(
+                'Install Tesseract to copy text from the screen (package tesseract-ocr)'));
 
         const area = await this._select();
         if (!area || area.width < MIN_SIZE || area.height < MIN_SIZE)
@@ -51,7 +52,6 @@ export class ScreenText {
         }
     }
 
-    // Resolves to null when cancelled with Escape or by destroy().
     async _select() {
         const selectArea = new SelectArea();
         this._selectArea = selectArea;
@@ -61,8 +61,7 @@ export class ScreenText {
         });
         try {
             const area = await Promise.race([selectArea.selectAsync(), destroyed]);
-            // After a click without a drag, SelectArea returns the area between
-            // the pointer and the corner of the screen, without having drawn it.
+            // After a click without a drag, SelectArea returns an area it has never drawn.
             return area && selectArea._rubberband?.visible === false ? null : area;
         } finally {
             this._selectArea = null;
@@ -75,9 +74,10 @@ export class ScreenText {
         stream.close(null);
 
         const factor = Math.max(1, Math.min(ENLARGE, Math.sqrt(MAX_PIXELS / (width * height))));
-        const enlarged = await this._run(
-            ['gjs', '-m', ENLARGE_SCRIPT, ...[width, height].map(n => `${Math.round(n * factor)}`)],
-            stream.steal_as_bytes());
+        const enlarged = await this._run([
+            'gjs', '-m', ENLARGE_SCRIPT,
+            ...[width, height].map(side => `${Math.round(side * factor)}`),
+        ], stream.steal_as_bytes());
         if (!enlarged.ok)
             throw new Error(_('The selected area could not be read'));
 
@@ -100,7 +100,7 @@ export class ScreenText {
             return {ok: process.get_successful(), stdout};
         } catch (e) {
             process.force_exit();
-            // It stopped without reading its input, because it could not start.
+            // It could not start.
             if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.BROKEN_PIPE))
                 return {ok: false};
             throw e;

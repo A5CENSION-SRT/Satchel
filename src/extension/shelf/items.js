@@ -10,11 +10,10 @@ export function isLink(uri) {
     return /^https?:/i.test(uri);
 }
 
-// The ordered list of URIs on the shelf. Every change is saved at once,
-// because the Shell may stop this process at any time.
+// The URIs on the shelf. Changes are saved at once, as the Shell may stop this process.
 export class ShelfItems {
     constructor(dir) {
-        this._index = GLib.build_filenamev([dir, 'shelf.json']);
+        this._indexPath = GLib.build_filenamev([dir, 'shelf.json']);
         this._imageDir = GLib.build_filenamev([dir, 'shelf']);
         this.uris = [];
         this.onChanged = () => {};
@@ -22,15 +21,15 @@ export class ShelfItems {
     }
 
     load() {
-        if (!GLib.file_test(this._index, GLib.FileTest.EXISTS))
+        if (!GLib.file_test(this._indexPath, GLib.FileTest.EXISTS))
             return;
         try {
-            const [, bytes] = GLib.file_get_contents(this._index);
+            const [, bytes] = GLib.file_get_contents(this._indexPath);
             const {uris} = JSON.parse(new TextDecoder().decode(bytes));
             this.uris = uris.filter(uri => typeof uri === 'string');
         } catch (e) {
             printerr(`Satchel: the shelf list cannot be read, starting a new one: ${e.message}`);
-            GLib.rename(this._index, `${this._index}.broken`);
+            GLib.rename(this._indexPath, `${this._indexPath}.broken`);
         }
     }
 
@@ -39,7 +38,7 @@ export class ShelfItems {
         this._save();
     }
 
-    // Keeps image data that was dragged without a file, such as from a web page.
+    // For images dragged without a file, such as from a web page.
     async addImage(stream, mime) {
         const extension = mime.split('/')[1].replace('jpeg', 'jpg');
         const name = GLib.DateTime.new_now_local().format('Image %Y-%m-%d %H.%M.%S');
@@ -55,10 +54,9 @@ export class ShelfItems {
         this.add([file.get_uri()]);
     }
 
-    // Images that arrive in the same second are numbered.
     async _createImage(name, extension) {
-        for (let n = 1; ; n++) {
-            const suffix = n > 1 ? ` (${n})` : '';
+        for (let attempt = 1; ; attempt++) {
+            const suffix = attempt > 1 ? ` (${attempt})` : '';
             const file = Gio.File.new_for_path(
                 GLib.build_filenamev([this._imageDir, `${name}${suffix}.${extension}`]));
             try {
@@ -77,22 +75,21 @@ export class ShelfItems {
         this._save();
     }
 
-    // Only images saved by addImage(), never the user's own files. They go to the
-    // trash, as there may be no other copy.
+    // Never the user's own files. To the trash, as there may be no other attempt.
     _trashImage(uri) {
         const path = Gio.File.new_for_uri(uri).get_path();
         if (path && GLib.path_get_dirname(path) === this._imageDir) {
             try {
                 Gio.File.new_for_path(path).trash(null);
             } catch (e) {
-                // It is gone already, or there is no trash; then it stays where it is.
+                // It is gone already, or there is no trash.
                 printerr(`Satchel: an image was not moved to the trash: ${e.message}`);
             }
         }
     }
 
     _save() {
-        GLib.file_set_contents_full(this._index, JSON.stringify({uris: this.uris}),
+        GLib.file_set_contents_full(this._indexPath, JSON.stringify({uris: this.uris}),
             GLib.FileSetContentsFlags.CONSISTENT, 0o600);
         this.onChanged();
     }

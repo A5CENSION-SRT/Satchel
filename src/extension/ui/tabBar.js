@@ -15,7 +15,6 @@ function setSelected(button, selected) {
         button.remove_style_pseudo_class('selected');
 }
 
-// The tabs, and below them the emoji groups.
 export class TabBar {
     constructor({emojiIndex, onScope, onGroup}) {
         this._emojiIndex = emojiIndex;
@@ -38,12 +37,11 @@ export class TabBar {
         this.groups = new St.BoxLayout({style_class: 'satchel-groups', visible: false});
     }
 
-    // The tabs in order, 'all' being the first.
     get scopes() {
         return [...this._buttons.keys()];
     }
 
-    // At least one tab stays on, whatever the settings contain.
+    // Whatever the settings contain, one tab stays on.
     setScopes(scopes) {
         const [all, ...names] = Object.keys(this._names);
         const known = scopes.filter(scope => names.includes(scope));
@@ -62,10 +60,9 @@ export class TabBar {
         }
     }
 
-    // With a single tab besides All, there is nothing to choose.
     sync({visible, scope, showGroups, group}) {
         this.tabs.visible = visible && this._buttons.size > 2;
-        // The styles set this only for St.BoxLayout, which can't make tabs equally wide.
+        // Styles set this only for St.BoxLayout, which cannot make tabs equally wide.
         this.tabs.layout_manager.spacing =
             TAB_GAP * St.ThemeContext.get_for_stage(global.stage).scale_factor;
         for (const [name, button] of this._buttons)
@@ -78,13 +75,12 @@ export class TabBar {
             setSelected(button, id === group);
     }
 
-    // The group before or after the given one. null stands for all emoji.
+    // null stands for all emoji.
     groupBeside(group, step) {
         const ids = [...this._groupButtons.keys()];
         return ids[(ids.indexOf(group) + step + ids.length) % ids.length];
     }
 
-    // How far apart two groups are, below 0 when the second one comes first.
     countGroups(from, to) {
         const ids = [...this._groupButtons.keys()];
         return ids.indexOf(to) - ids.indexOf(from);

@@ -26,10 +26,11 @@ import {SearchBox} from './searchBox.js';
 import {TabBar} from './tabBar.js';
 import {WarmUp} from './warmUp.js';
 
-// Connects the parts of the popup and keeps its state: what is searched, and
-// which mode it is in.
+// Connects the parts of the popup, and keeps what is searched and in which mode.
 export class Popup {
-    constructor({store, emojiIndex, settings, onPaste, onPasteParts, onAction, onStack, openPrefs}) {
+    constructor({
+        store, emojiIndex, settings, onPaste, onPasteParts, onAction, onStack, openPrefs,
+    }) {
         this._store = store;
         this._emojiIndex = emojiIndex;
         this._settings = settings;
@@ -42,18 +43,14 @@ export class Popup {
         this._first = 'clipboard';
         this._scope = 'all';
         this._emojiGroup = null;
-        // 'search', or one of these: 'filters', 'actions', 'tag' (name a clip),
-        // 'form' (Quill entry, new without a subject), 'qr' and 'confirm'.
-        // `_subject` is the item they are about.
+        // 'search', 'filters', 'actions', 'tag' (name a clip), 'form' (Quill entry), 'qr'
+        // or 'confirm'. `_subject` is the item they are about.
         this._mode = 'search';
         this._subject = null;
-        // What to choose from in the modes 'filters' and 'actions'.
         this._choices = [];
-        // What to do in the mode 'confirm' when the answer is yes.
-        this._confirmed = null;
+        this._onConfirmed = null;
         this._savedQuery = '';
-        // Whether the card shows all that is known about any clip.
-        this._showsDetails = false;
+        this._isShowingDetails = false;
         this._firstFrameId = 0;
         this._warmUp = null;
         this._isWarm = false;
@@ -63,7 +60,6 @@ export class Popup {
         this._buildUi();
         this._applySettings();
         settings.connectObject('changed', (_settings, key) => {
-            // This one changes with every emoji that is chosen.
             if (key !== 'emoji-usage')
                 this._onSettingsChanged();
         }, this);
@@ -73,6 +69,15 @@ export class Popup {
     _buildUi() {
         this._images = new ImageCache({store: this._store});
         const onKeyPress = event => handleKeyPress(event, this._mode, this._keyActions);
+        this._createSearch(onKeyPress);
+        this._createList();
+        this._createOtherViews(onKeyPress);
+        this._createFooter();
+        this._createCommands();
+        this._createFrame();
+    }
+
+    _createSearch(onKeyPress) {
         this._searchBox = new SearchBox({
             onChanged: () => this._refresh(),
             onKeyPress,
@@ -88,21 +93,22 @@ export class Popup {
             onScope: scope => this._setScope(scope),
             onGroup: group => this._setEmojiGroup(group),
         });
+    }
+
+    _createList() {
         this._list = new ResultList({
             images: this._images,
             getClips: () => this._store.clips,
             onSelect: name => this._onSelect(name),
-            // Once a clip is marked, a click marks others, without a key to hold.
-            onClick: (button, {shift, ctrl}) => {
-                if (button === Clutter.BUTTON_SECONDARY)
-                    this._openActions();
-                else if (this._list.item.clip && this._mode === 'search' &&
-                    (ctrl || this._list.marked.length > 0))
-                    this._list.toggleMark();
-                else
-                    this._activate(shift);
-            },
+            onClick: (button, modifiers) => this._onListClicked(button, modifiers),
         });
+        this._placeholder = new St.Label({
+            style_class: 'satchel-placeholder',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+    }
+
+    _createOtherViews(onKeyPress) {
         this._form = new QuillForm({
             store: this._store,
             onKeyPress,
@@ -114,13 +120,12 @@ export class Popup {
             onCancel: () => this._goBack(),
             onConfirm: () => {
                 this._leaveMode();
-                this._confirmed();
+                this._onConfirmed();
             },
         });
-        this._placeholder = new St.Label({
-            style_class: 'satchel-placeholder',
-            x_align: Clutter.ActorAlign.CENTER,
-        });
+    }
+
+    _createFooter() {
         this._footer = new Footer({
             onBack: () => this._goBack(),
             onUndo: () => this._commands.undo(),
@@ -130,18 +135,9 @@ export class Popup {
             onPreview: () => this._togglePreview(),
             onSettings: () => this._showSettings(),
         });
+    }
 
-        const content = new St.BoxLayout({
-            style_class: 'satchel-content',
-            orientation: Clutter.Orientation.VERTICAL,
-        });
-        for (const actor of [
-            this._searchBox.actor, this._tabBar.tabs, this._tabBar.groups, this._list.actor,
-            this._form.actor, this._qr.actor, this._confirmView.actor, this._placeholder,
-            this._footer.actor,
-        ])
-            content.add_child(actor);
-
+    _createCommands() {
         this._commands = new Commands({
             store: this._store,
             list: this._list,
@@ -162,6 +158,19 @@ export class Popup {
                 selectClip: id => this._refresh(id, 0, true),
             },
         });
+    }
+
+    _createFrame() {
+        const content = new St.BoxLayout({
+            style_class: 'satchel-content',
+            orientation: Clutter.Orientation.VERTICAL,
+        });
+        for (const actor of [
+            this._searchBox.actor, this._tabBar.tabs, this._tabBar.groups, this._list.actor,
+            this._form.actor, this._qr.actor, this._confirmView.actor, this._placeholder,
+            this._footer.actor,
+        ])
+            content.add_child(actor);
 
         this._preview = new Preview({images: this._images});
         this._frame = new Frame({
@@ -177,15 +186,13 @@ export class Popup {
         return this._frame.isOpen;
     }
 
-    // `first` says what the All tab lists first: 'clipboard', or 'quill' for
-    // Quill entries and emoji.
+    // `first` is what the All tab starts with: 'clipboard', or 'quill' with emoji.
     open(first, anchor) {
         this._warmUp?.stop();
         this._isWarm = true;
         this._fill(first, anchor);
         this._frame.open();
         this._searchBox.focus();
-        // The rest can wait until the list is there.
         this._firstFrameId = global.stage.connect('after-update', () => {
             this._cancelRest();
             this._list.tidy();
@@ -193,16 +200,15 @@ export class Popup {
         });
     }
 
-    // Finds out what to show, and lays it out.
     _fill(first, anchor) {
         this._first = first;
         this._scope = 'all';
         this._emojiGroup = null;
-        // Whether an emoji was inserted, after which Esc closes at once.
+        // After an emoji was inserted, Esc closes at once.
         this._hasInserted = false;
-        this._showsDetails = false;
+        this._isShowingDetails = false;
         this._cancelRest();
-        // So that no time goes into rows of the last opening that are replaced.
+        // Hidden, it spends no time on old rows.
         this._list.actor.hide();
         this._list.clearMarks();
         this._frame.prepare(anchor);
@@ -210,8 +216,7 @@ export class Popup {
         this._layOut();
     }
 
-    // Draws the popup once, unseen, so that the first opening is quick. To be
-    // called when the clips and the emoji are loaded.
+    // Draws the popup once, unseen, so that the first opening is quick.
     prepare() {
         const {x, y} = Main.layoutManager.primaryMonitor ?? {};
         if (this._isWarm || x === undefined)
@@ -250,7 +255,6 @@ export class Popup {
         releaseShader();
     }
 
-    // Runs when the popup is out of sight, so that it keeps nothing in memory.
     _clear() {
         this._images.clear();
         this._list.release();
@@ -258,8 +262,6 @@ export class Popup {
         this._qr.clear();
         this._form.value = '';
     }
-
-    // Settings and size
 
     _applySettings() {
         this._frame.applySettings();
@@ -269,8 +271,8 @@ export class Popup {
             height: this._settings.get_int('popup-height'),
         });
         this._tabBar.setScopes(this._settings.get_strv('tabs'));
-        this._showHints = this._settings.get_boolean('show-key-hints');
-        this._footer.setHints(this._showHints);
+        this._isShowingHints = this._settings.get_boolean('show-key-hints');
+        this._footer.setHints(this._isShowingHints);
     }
 
     _onSettingsChanged() {
@@ -286,10 +288,7 @@ export class Popup {
         this._layOut();
     }
 
-    // Makes the popup a tenth of its default size bigger or smaller for each
-    // step, or restores the default for 0.
     _resize(steps) {
-        // One change of the layout is enough for both.
         this._isResizing = true;
         for (const name of ['popup-width', 'popup-height']) {
             const key = this._settings.settings_schema.get_key(name);
@@ -304,20 +303,18 @@ export class Popup {
     }
 
     _layOut() {
-        // A long text needs a large QR code.
         this._frame.layOut(this._mode === 'qr' ? this._qr.side : 0);
         this._syncFooter();
         this._syncPreview();
     }
 
-    // State
-
     _setMode(mode, text, selectedId = null) {
-        const resize = this.isOpen && [mode, this._mode].includes('qr') && mode !== this._mode;
+        const shouldLayOut = this.isOpen && [mode, this._mode].includes('qr') &&
+            mode !== this._mode;
         this._mode = mode;
         this._searchBox.replaceText(text);
         this._refresh(selectedId);
-        if (resize)
+        if (shouldLayOut)
             this._layOut();
     }
 
@@ -359,11 +356,11 @@ export class Popup {
         this._list.slideIn(Math.sign(step));
     }
 
-    // Tab goes round in a circle, the arrows stop at the ends.
-    _switchTab(step, wraps = true) {
+    // Tab wraps around, the arrows stop at the ends.
+    _switchTab(step, shouldWrap = true) {
         const {scopes} = this._tabBar;
         const next = scopes.indexOf(this._scope) + step;
-        if (this._tabBar.tabs.visible && (wraps || scopes[next]))
+        if (this._tabBar.tabs.visible && (shouldWrap || scopes[next]))
             this._setScope(scopes[(next + scopes.length) % scopes.length]);
     }
 
@@ -385,9 +382,7 @@ export class Popup {
             this._refreshInPlace();
     }
 
-    // Contents
-
-    _refresh(selectedId = null, fallback = 0, inPlace = false) {
+    _refresh(selectedId = null, fallback = 0, isInPlace = false) {
         const items = this._findItems();
         const mode = this._mode;
         const query = mode === 'search' ? this._searchBox.text : '';
@@ -405,7 +400,7 @@ export class Popup {
         this._placeholder.visible = items.length === 0 && !['form', 'qr', 'confirm'].includes(mode);
         this._placeholder.text = this._getEmptyText();
 
-        this._list.setItems(items, {query, selectedId, fallback, inPlace});
+        this._list.setItems(items, {query, selectedId, fallback, inPlace: isInPlace});
         this._list.actor.visible = items.length > 0;
         this._frame.fitContent();
     }
@@ -451,10 +446,21 @@ export class Popup {
         return _('Things you copy appear here');
     }
 
+    // Once a clip is marked, a plain click marks others.
+    _onListClicked(button, {shift, ctrl}) {
+        const isMarking = ctrl || this._list.marked.length > 0;
+        if (button === Clutter.BUTTON_SECONDARY)
+            this._openActions();
+        else if (isMarking && this._list.item.clip && this._mode === 'search')
+            this._list.toggleMark();
+        else
+            this._activate(shift);
+    }
+
     _onSelect(name) {
         this._syncFooter();
         this._syncPreview();
-        // The focus stays in the search box, so screen readers have to be told.
+        // Screen readers have to be told, as the focus stays in the search box.
         if (this.isOpen && name) {
             const text = this._list.marked.length > 0 ? `${name}, ${this._getStatus()}` : name;
             this._frame.actor.get_accessible().emit('notification', text, Atk.Live.POLITE);
@@ -481,7 +487,7 @@ export class Popup {
             return this._subject.emoji?.n ?? clipTitle(this._subject.clip);
         if (this._mode === 'search' && item?.emoji)
             return item.emoji.n;
-        if (!this._showHints)
+        if (!this._isShowingHints)
             return '';
         if (this._mode === 'form')
             return _('Enter to save, Shift+Enter for a new line');
@@ -493,33 +499,29 @@ export class Popup {
             ? _('Enter to paste') : _('Enter to copy');
     }
 
-    // The card appears when it can show more than the row does.
     _syncPreview() {
         if (!this.isOpen || this._firstFrameId)
             return;
         const {item} = this._list;
         const isWanted = this._mode === 'search' && this._frame.hasCard &&
-            (this._showsDetails ? item?.clip || item?.emoji : item?.clip && this._list.isCut);
+            (this._isShowingDetails ? item?.clip || item?.emoji : item?.clip && this._list.isCut);
         if (isWanted) {
-            this._preview.show(item, this._searchBox.text, this._showsDetails);
+            this._preview.show(item, this._searchBox.text, this._isShowingDetails);
             this._frame.showCard(this._list.selectedY);
         } else {
             this._frame.hideCard(this._mode === 'search');
         }
     }
 
-    // From the usual preview to all details, for clips without a preview too, and
-    // then to none.
+    // From the usual preview to all details, and then to none.
     _togglePreview() {
-        this._showsDetails = !this._showsDetails;
-        this._settings.set_boolean('show-preview', this._showsDetails);
+        this._isShowingDetails = !this._isShowingDetails;
+        this._settings.set_boolean('show-preview', this._isShowingDetails);
         this._syncPreview();
     }
 
-    // Choices
-
     _openChoices(mode, choices) {
-        // Each one runs back in the list, with the same item selected.
+        // Runs back in the list, with the same item selected.
         this._choices = choices.map(choice => ({
             type: 'action',
             action: {
@@ -559,7 +561,7 @@ export class Popup {
                 else
                     this._activate(plain);
             },
-            showNumbers: visible => this._list.showBadges(visible),
+            showNumbers: isVisible => this._list.showBadges(isVisible),
             moveLines: step => this._list.moveLines(step),
             extendMarks: step => this._list.extendMarks(step),
             moveSideways: step => this._moveSideways(step),
@@ -603,8 +605,6 @@ export class Popup {
         };
     }
 
-    // Actions
-
     _activate(plain) {
         const {item} = this._list;
         if (this._mode === 'tag')
@@ -631,18 +631,17 @@ export class Popup {
     _pasteMarked({plain = false, copyOnly = false} = {}) {
         const {marked} = this._list;
         const parts = joinClips(marked, plain);
-        const onlyCopy = copyOnly || !this._settings.get_boolean('paste-directly');
-        if (onlyCopy && parts.length > 1) {
+        const isCopyOnly = copyOnly || !this._settings.get_boolean('paste-directly');
+        if (isCopyOnly && parts.length > 1) {
             this._footer.setWarning(_('Different kinds of items can’t be copied together'));
             this._frame.fitContent();
             return;
         }
         this.close();
-        this._onPasteParts(parts, marked, onlyCopy);
+        this._onPasteParts(parts, marked, isCopyOnly);
     }
 
-    // The popup stays open, as emoji are often used several at a time. The next
-    // letters replace the search for this one.
+    // The popup stays open for more emoji. The next letters replace the search.
     async _insertEmoji(emoji) {
         const isOpen = await this._frame.lendKeyboard(
             () => this._onPaste({emoji, plain: false, copyOnly: false}));
@@ -654,9 +653,8 @@ export class Popup {
         this._footer.setMessage(_('Inserted %s, Esc when done').format(emoji.c));
     }
 
-    // Left and Right move between emoji, and at the end of a row, or without
-    // emoji, between tabs. With a query they edit it. The emoji take over when
-    // Right is pressed at the end of the query, until Left reaches the first one.
+    // Moves along emoji, and to the next tab at the end of a row. With a query, the keys
+    // edit it, until Right is pressed at its end.
     _moveSideways(step) {
         if (this._mode !== 'search')
             return false;
@@ -682,7 +680,7 @@ export class Popup {
     }
 
     _confirm({run, ...question}) {
-        this._confirmed = run;
+        this._onConfirmed = run;
         this._enterMode('confirm', this._list.item);
         this._confirmView.ask(question);
         this._frame.fitContent();
@@ -692,8 +690,6 @@ export class Popup {
         this.close();
         this._openPrefs();
     }
-
-    // Notes and Quill entries
 
     _keepNote() {
         const text = this._searchBox.words;
@@ -709,7 +705,7 @@ export class Popup {
         this._footer.setMessage(_('Note saved'));
     }
 
-    // Without an item, the form makes a new entry named after the search.
+    // Without an item, it makes a new entry named after the search.
     _openForm(item = null, name = item?.clip.tag ?? this._searchBox.words) {
         this._form.value = item?.clip.text ?? '';
         this._enterMode('form', item, name);

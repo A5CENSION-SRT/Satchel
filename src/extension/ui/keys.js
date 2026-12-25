@@ -12,18 +12,16 @@ const ENTER_KEYS = [Clutter.KEY_Return, Clutter.KEY_KP_Enter, Clutter.KEY_ISO_En
 const TAB_KEYS = [Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab];
 const ALT_KEYS = [Clutter.KEY_Alt_L, Clutter.KEY_Alt_R, Clutter.KEY_Meta_L];
 
-// The keys 1 to 9 and 0 are told by their place, as they type something else
-// with Shift, or on a French keyboard.
+// Digits are matched by key code, as Shift or a French layout changes the symbol.
 const KEYCODE_1 = 10;
 const KEYCODE_0 = 19;
 
-// The letters of a US keyboard, by row, with the code of the first key.
+// US letter rows as [code of the first key, letters].
 const LATIN_KEYS = [[24, 'qwertyuiop'], [38, 'asdfghjkl'], [52, 'zxcvbnm']];
 
-// What a key types, in lower case. For a layout with other letters, such as the
-// Russian one, it is what the key would type on a US keyboard, as in other apps.
+// In lower case. A non-Latin layout falls back to the US letter on that key.
 function getChar(event) {
-    // Unlike the symbol, the same with Caps Lock on.
+    // Lower case, so that Caps Lock does not change the match.
     const char = String.fromCodePoint(
         Clutter.keysym_to_unicode(event.get_key_symbol())).toLowerCase();
     if (/[\0-\x7f]/.test(char))
@@ -37,15 +35,12 @@ export function isAlt(event) {
     return ALT_KEYS.includes(event.get_key_symbol());
 }
 
-// Runs the action for a key press in the given mode of the popup. An action may
-// return false when it has no use for the key, which then edits the text.
+// An action returns false when it has no use for the key, which then edits the text.
 export function handleKeyPress(event, mode, actions) {
-    // Letters reach an entry only after a round trip through IBus. Enter has to
-    // take the same way, or it would overtake the last letters typed. The Shell
-    // sends the event again when the input method did not use it. Views without
-    // an entry get their keys directly.
-    const fromInputMethod = (event.get_flags() & Clutter.EventFlags.FLAG_INPUT_METHOD) !== 0;
-    if (!['qr', 'confirm'].includes(mode) && Main.inputMethod._context && !fromInputMethod)
+    // Letters reach an entry only after a round trip through IBus. Enter has to take it
+    // too, or it would overtake them. The Shell sends unused events again.
+    const isFromInputMethod = (event.get_flags() & Clutter.EventFlags.FLAG_INPUT_METHOD) !== 0;
+    if (!['qr', 'confirm'].includes(mode) && Main.inputMethod._context && !isFromInputMethod)
         return Clutter.EVENT_PROPAGATE;
 
     const symbol = event.get_key_symbol();

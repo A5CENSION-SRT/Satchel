@@ -32,7 +32,6 @@ const APPEARANCE_KEYS = [
 
 const BLUR_MY_SHELL = 'blur-my-shell@aunetx';
 
-// Where to look for shortcuts that are already taken.
 const SYSTEM_SHORTCUT_SCHEMAS = [
     'org.gnome.desktop.wm.keybindings',
     'org.gnome.mutter.keybindings',
@@ -41,11 +40,10 @@ const SYSTEM_SHORTCUT_SCHEMAS = [
     'org.gnome.shell.keybindings',
 ];
 
-
 export default class SatchelPreferences extends ExtensionPreferences {
     async fillPreferencesWindow(window) {
         const settings = this.getSettings();
-        // The handlers on settings only work while something refers to it.
+        // Its signal handlers last only as long as something refers to it.
         window._settings = settings;
 
         const service = await ServiceProxy.newAsync(Gio.DBus.session,
@@ -77,7 +75,7 @@ function showToast(window, title) {
     window.add_toast(new Adw.Toast({title, use_markup: false}));
 }
 
-// Waits for a change over D-Bus, and tells the user when it did not work.
+// Waits for a D-Bus call, and shows a toast when it fails.
 async function request(window, promise) {
     try {
         await promise;
@@ -128,8 +126,6 @@ function enumRow(settings, key, title, choices) {
     row.connect('notify::selected', () => settings.set_enum(key, row.selected));
     return row;
 }
-
-// General
 
 function generalPage(settings, dir, metadata) {
     const page = new Adw.PreferencesPage({
@@ -195,7 +191,6 @@ function tabsGroup(settings) {
             down.sensitive = isShown && index < shown.length - 1;
             const toggle = new Gtk.Switch({
                 active: isShown,
-                // One tab always stays on.
                 sensitive: !isShown || shown.length > 1,
                 valign: Gtk.Align.CENTER,
             });
@@ -209,21 +204,19 @@ function tabsGroup(settings) {
         });
         rows.forEach(({row}) => group.add(row));
 
-        // The keyboard focus stays with the tab, on the same control if it can.
+        // Keeps the focus on the same control.
         if (focused) {
             const {row, controls} = rows.find(({tab}) => tab === focused.tab);
-            const same = focused.controls.indexOf(focus);
-            const control = controls[same]?.sensitive
-                ? controls[same] : controls.find(({sensitive}) => sensitive);
-            (same < 0 ? row : control).grab_focus();
+            const controlIndex = focused.controls.indexOf(focus);
+            const control = controls[controlIndex]?.sensitive
+                ? controls[controlIndex] : controls.find(({sensitive}) => sensitive);
+            (controlIndex < 0 ? row : control).grab_focus();
         }
     };
     settings.connect('changed::tabs', refresh);
     refresh();
     return group;
 }
-
-// Appearance
 
 function appearancePage(settings) {
     const page = new Adw.PreferencesPage({
@@ -258,8 +251,6 @@ function appearancePage(settings) {
     page.add(resetGroup);
     return page;
 }
-
-// Quill
 
 function quillPage(window, service) {
     const page = new Adw.PreferencesPage({
@@ -302,17 +293,17 @@ function quillPage(window, service) {
     search.connect('search-changed', filter);
 
     const refresh = async () => {
-        let running = true;
+        let isRunning = true;
         try {
             [quills] = await service.ListQuillsAsync();
         } catch {
             // The Shell only answers here while the extension is on.
             quills = [];
-            running = false;
+            isRunning = false;
         }
-        page.banner.revealed = !running;
-        group.sensitive = running;
-        backup.sensitive = running;
+        page.banner.revealed = !isRunning;
+        group.sensitive = isRunning;
+        backup.sensitive = isRunning;
         searchGroup.visible = quills.length > 0;
 
         rows.forEach(({row}) => group.remove(row));
@@ -324,22 +315,21 @@ function quillPage(window, service) {
         filter();
     };
     exportRow.connect('activated', () => transfer(window, exportFile(window, service)));
-    let importing = false;
+    let isImporting = false;
     importRow.connect('activated', async () => {
-        // Not once for every entry.
-        importing = true;
+        // One refresh at the end is enough.
+        isImporting = true;
         await transfer(window, importFile(window, service));
-        importing = false;
+        isImporting = false;
         refresh();
     });
 
     // The service also emits this when the extension is turned on.
-    service.connectSignal('Changed', () => importing || refresh());
+    service.connectSignal('Changed', () => isImporting || refresh());
     page.connect('map', refresh);
     return page;
 }
 
-// Waits for an export or import, and shows its result or what went wrong.
 async function transfer(window, promise) {
     try {
         showToast(window, await promise);
@@ -452,15 +442,7 @@ function quillRow(window, service, quill, onEdit) {
     return row;
 }
 
-// An empty id adds a new entry. Pictures have an id but no text to edit.
-// findOther returns another entry that has a name already, if there is one.
-function editQuill(window, service, [id, tag, text], findOther) {
-    const isPicture = id !== '' && text === '';
-
-    const name = new Adw.EntryRow({title: _('Name'), text: tag});
-    const nameGroup = new Adw.PreferencesGroup();
-    nameGroup.add(name);
-
+function createTextGroup(text) {
     const view = new Gtk.TextView({
         wrap_mode: Gtk.WrapMode.WORD_CHAR,
         top_margin: 12,
@@ -469,18 +451,17 @@ function editQuill(window, service, [id, tag, text], findOther) {
         right_margin: 12,
     });
     view.buffer.text = text;
-    const textGroup = new Adw.PreferencesGroup({title: _('Text'), visible: !isPicture});
+    const textGroup = new Adw.PreferencesGroup({title: _('Text')});
     textGroup.add(new Gtk.ScrolledWindow({
         child: view,
         height_request: 200,
         overflow: Gtk.Overflow.HIDDEN,
         css_classes: ['card'],
     }));
+    return {textGroup, buffer: view.buffer};
+}
 
-    const content = new Adw.PreferencesPage();
-    content.add(nameGroup);
-    content.add(textGroup);
-
+function createSaveDialog(params, content) {
     const cancel = new Gtk.Button({label: _('Cancel')});
     const save = new Gtk.Button({label: _('Save'), css_classes: ['suggested-action']});
     const header = new Adw.HeaderBar({
@@ -492,42 +473,57 @@ function editQuill(window, service, [id, tag, text], findOther) {
 
     const toolbarView = new Adw.ToolbarView({content});
     toolbarView.add_top_bar(header);
-    const dialog = new Adw.Dialog({
+    const dialog = new Adw.Dialog({...params, child: toolbarView, default_widget: save});
+    cancel.connect('clicked', () => dialog.close());
+    return {dialog, save};
+}
+
+// An empty id adds an entry, and an empty text is a picture. `findOther(name)` returns
+// another entry with that name.
+function editQuill(window, service, [id, tag, text], findOther) {
+    const isPicture = id !== '' && text === '';
+
+    const name = new Adw.EntryRow({title: _('Name'), text: tag});
+    const nameGroup = new Adw.PreferencesGroup();
+    nameGroup.add(name);
+    const {textGroup, buffer} = createTextGroup(text);
+    textGroup.visible = !isPicture;
+
+    const content = new Adw.PreferencesPage();
+    content.add(nameGroup);
+    content.add(textGroup);
+    const {dialog, save} = createSaveDialog({
         title: id ? _('Edit Entry') : _('New Entry'),
         content_width: 460,
-        // Leaves room for the warning about the name.
         content_height: isPicture ? 220 : 450,
-        child: toolbarView,
         focus_widget: name,
-        default_widget: save,
-    });
+    }, content);
 
     // A name may stay as it is, even if an older version let two entries have it.
     const nameOwner = () => name.text.trim() === tag ? undefined : findOther(name.text);
     const validate = () => {
         nameGroup.description = nameOwner() ? _('Another entry has this name') : '';
         save.sensitive = name.text.trim() !== '' &&
-            (isPicture || view.buffer.text.trim() !== '');
+            (isPicture || buffer.text.trim() !== '');
     };
     name.connect('changed', validate);
-    view.buffer.connect('changed', validate);
+    buffer.connect('changed', validate);
     validate();
 
-    const store = async replaced => {
+    const saveEntry = async owner => {
         // A new entry takes over the place of the old one, unless that is a picture.
-        if (replaced && (id || !replaced[2]))
-            await service.RemoveQuillAsync(replaced[0]);
+        if (owner && (id || !owner[2]))
+            await service.RemoveQuillAsync(owner[0]);
         if (id)
-            await service.UpdateQuillAsync(id, name.text, view.buffer.text);
+            await service.UpdateQuillAsync(id, name.text, buffer.text);
         else
-            await service.AddQuillAsync(name.text, view.buffer.text);
+            await service.AddQuillAsync(name.text, buffer.text);
     };
-    const saveAndClose = async replaced => {
+    const saveAndClose = async owner => {
         // Keep what was typed when it could not be saved.
-        if (await request(window, store(replaced)))
+        if (await request(window, saveEntry(owner)))
             dialog.close();
     };
-    cancel.connect('clicked', () => dialog.close());
     save.connect('clicked', () => {
         const owner = nameOwner();
         if (owner) {
@@ -540,8 +536,6 @@ function editQuill(window, service, [id, tag, text], findOther) {
     });
     dialog.present(window);
 }
-
-// Shortcuts
 
 function shortcutsPage(window, settings) {
     const titles = {
@@ -625,7 +619,7 @@ function captureShortcut(window, settings, key, titles) {
             return Gdk.EVENT_STOP;
         }
 
-        // Shift changes the symbol of a key, but shortcuts name the unshifted one.
+        // Shortcuts name the unshifted symbol.
         const [found, plainKey] = dialog.get_display().translate_key(
             keycode, 0, keys.get_group());
         const isFunctionKey = plainKey >= Gdk.KEY_F1 && plainKey <= Gdk.KEY_F35;
@@ -635,11 +629,11 @@ function captureShortcut(window, settings, key, titles) {
             !(hasModifier || isFunctionKey))
             return Gdk.EVENT_STOP;
 
-        const user = shortcutUser(settings, key, titles, plainKey, modifiers);
-        if (user) {
+        const takenBy = shortcutUser(settings, key, titles, plainKey, modifiers);
+        if (takenBy) {
             // Translators: a shortcut such as "Super+V", then what it does.
             status.description = GLib.markup_escape_text(_('%s is already taken: %s').format(
-                Gtk.accelerator_get_label(plainKey, modifiers), user), -1);
+                Gtk.accelerator_get_label(plainKey, modifiers), takenBy), -1);
             return Gdk.EVENT_STOP;
         }
         settings.set_strv(key, [Gtk.accelerator_name(plainKey, modifiers)]);
@@ -648,7 +642,7 @@ function captureShortcut(window, settings, key, titles) {
     });
     dialog.add_controller(keys);
 
-    // Shortcuts that already do something only reach the dialog this way.
+    // Otherwise shortcuts that are taken never reach the dialog.
     const toplevel = window.get_surface();
     toplevel.inhibit_system_shortcuts(null);
     dialog.connect('closed', () => toplevel.restore_system_shortcuts());
@@ -660,7 +654,6 @@ function isSameShortcut(accelerator, keyval, modifiers) {
     return otherKey === keyval && otherModifiers === modifiers;
 }
 
-// What an accelerator already does, or null when it is free.
 function shortcutUser(settings, ownKey, titles, keyval, modifiers) {
     const isSame = accelerator => isSameShortcut(accelerator, keyval, modifiers);
 
@@ -669,8 +662,8 @@ function shortcutUser(settings, ownKey, titles, keyval, modifiers) {
     if (own)
         return titles[own];
 
-    for (const id of SYSTEM_SHORTCUT_SCHEMAS) {
-        const schema = Gio.SettingsSchemaSource.get_default().lookup(id, true);
+    for (const schemaId of SYSTEM_SHORTCUT_SCHEMAS) {
+        const schema = Gio.SettingsSchemaSource.get_default().lookup(schemaId, true);
         if (!schema)
             continue;
         const system = new Gio.Settings({settings_schema: schema});
@@ -684,8 +677,6 @@ function shortcutUser(settings, ownKey, titles, keyval, modifiers) {
     }
     return null;
 }
-
-// Clipboard
 
 function clipboardPage(window, settings, service) {
     const page = new Adw.PreferencesPage({
@@ -720,8 +711,7 @@ function clipboardPage(window, settings, service) {
     return page;
 }
 
-// A list, because stepping through numbers would pass by small ones, which delete
-// most of the history at once.
+// Not a spin row: passing small numbers would delete most of the history.
 function choiceRow(settings, key, choices, title, getLabel) {
     const current = settings.get_int(key);
     const values = [...new Set([...choices, current])].sort((a, b) => a - b);
@@ -734,8 +724,6 @@ function choiceRow(settings, key, choices, title, getLabel) {
     row.connect('notify::selected', () => settings.set_int(key, values[row.selected]));
     return row;
 }
-
-// Shelf and screen text
 
 function shelfPage(settings) {
     const page = new Adw.PreferencesPage({
@@ -787,9 +775,9 @@ async function addLanguageRow(group, settings) {
 }
 
 async function installedLanguages() {
-    const process = Gio.Subprocess.new(['tesseract', '--list-langs'],
+    const tesseract = Gio.Subprocess.new(['tesseract', '--list-langs'],
         Gio.SubprocessFlags.STDOUT_PIPE);
-    const [output] = await process.communicate_utf8_async(null, null);
+    const [output] = await tesseract.communicate_utf8_async(null, null);
     // One code per line after a heading. "osd" only detects the page direction.
     return output.split('\n').filter(line => /^[\w/+-]+$/.test(line) && line !== 'osd');
 }

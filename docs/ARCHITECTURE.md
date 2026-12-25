@@ -147,6 +147,10 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 ### platform/motion.js
 - The times and the curve of all movements in the Shell, the same as GNOME's own menus and lists. `moving(motion)` and `sliding(distance)` leave out movement when the user prefers less of it, so that things only fade. `shelf/style.css` does the same for the shelf.
 
+### platform/barLook.js, platform/timeouts.js
+- `getBarLook(monitor)` -> `{color, dark}`, the background for the shelf and whether it is meant for light text.
+- `Timeouts` keeps named one-shot timers: `start(name, delay, callback)`, `stop(name)`, `stopAll()`.
+
 ### platform/messages.js
 - `tell(title, body?)` shows a short notification. `createMessage(title, body)` and `show(message)` do it in two steps, for one with actions that stays in the list. All are under Satchel's name and logo. `clearMessages()` removes them.
 
