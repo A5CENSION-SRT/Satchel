@@ -175,7 +175,16 @@ export function run() {
         await moveTo(middle + 20, 12);
         await sleep(600);
         check(!tray(), 'the tray does not come over it');
-        dateMenu.menu.close();
+        await moveTo(middle, 200);
+        await moveTo(middle + 20, 12);
+        input.button(true);
+        await sleep(40);
+        input.button(false);
+        await sleep(300);
+        check(!dateMenu.menu.isOpen, 'another click closes the calendar');
+        await moveTo(middle + 30, 12);
+        await sleep(600);
+        check(!tray(), 'and the tray stays away until the pointer comes back');
         await moveTo(300, 12);
         await sleep(600);
         check(!tray(), 'the rest of the bar does not open it');

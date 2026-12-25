@@ -590,11 +590,11 @@ async function testMarking(t) {
     await t.press('Down');
     await t.press('Control_L', 's');
     await screenshot('marked');
-    await t.type('tw');
-    check(marked() === two, 'a search shows the marked ones it finds');
-    await t.press('BackSpace');
-    await t.press('BackSpace');
-    check(marked() === [one, two, three].join(), 'the others are still marked after it');
+    await t.press('Control_L', 's');
+    await t.type('three');
+    await t.press('Control_L', 's');
+    check(marked() === [one, two, three].join() && t.message() === '3 selected',
+        'one more can be searched for, and the others stay marked');
     await t.press('Return');
     check(!popup.isOpen && t.last().parts.length === 1 && t.last().parts[0].text === 'one\ntwo\nthree',
         'Enter pastes them together');

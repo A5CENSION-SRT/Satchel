@@ -87,6 +87,7 @@ export class Popup {
         });
         this._list = new ResultList({
             images: this._images,
+            getClips: () => this._store.clips,
             onSelect: name => this._onSelect(name),
             // Once a clip is marked, a click marks others, without a key to hold.
             onClick: (button, {shift, ctrl}) => {

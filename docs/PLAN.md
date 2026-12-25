@@ -22,7 +22,7 @@
 - An exact Quill name always ranks first.
 - Left and Right change the tab too, and move along a row of emoji first.
 - Choosing an emoji keeps the popup open, for several in a row. Shift+Enter inserts one and closes.
-- Several clips can be marked, with Shift+Up and Shift+Down, Ctrl+S or Ctrl and a click, and then pasted, copied, removed or put on the paste stack together. Once one is marked, a plain click marks more. Texts are joined, one per line, files are pasted as one list, and images one after the other.
+- Several clips can be marked, with Shift+Up and Shift+Down, Ctrl+S or Ctrl and a click, and then pasted, copied, removed or put on the paste stack together. They stay marked while something else is searched for. Once one is marked, a plain click marks more. Texts are joined, one per line, files are pasted as one list, and images one after the other.
 - Arrows move, Tab changes tab, Enter pastes and copies, Shift+Enter pastes copied files as their paths, Ctrl+P pins, Ctrl+F filters, Ctrl+Home and Ctrl+End go to the first and last item.
 
 **Clipboard**: text, images, files, links, colours and emoji. Pins, tags, reordering, private mode and merged duplicates. Entries marked secret by password managers are skipped.

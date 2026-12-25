@@ -114,6 +114,14 @@ export class ShelfController {
             this);
         Main.panel.connectObject('captured-event',
             (_panel, event) => this._onBarEvent(event), this);
+        // The pointer seems to leave the bar while the calendar is open. If it is
+        // still at the clock afterwards, it has not come back for the shelf.
+        this._calendar = Main.panel.statusArea.dateMenu?.menu;
+        this._calendar?.connectObject('open-state-changed', () => {
+            const [x, y] = global.get_pointer();
+            const top = Main.layoutManager.primaryMonitor?.y ?? 0;
+            this._isAtClock = this._isClockAt(x) && y >= top && y < top + Main.panel.height;
+        }, this);
         Main.layoutManager.connectObject('monitors-changed', () => this._centre(), this);
         global.display.connectObject('window-created',
             (_display, window) => this._onWindowCreated(window), this);
@@ -124,6 +132,7 @@ export class ShelfController {
         global.backend.get_dnd().disconnectObject(this);
         global.display.disconnectObject(this);
         Main.panel.disconnectObject(this);
+        this._calendar?.disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         this._isOpen = false;
         this._stopHelper();
@@ -220,8 +229,7 @@ export class ShelfController {
 
         let isAtClock = this._isAtClock;
         if (type === Clutter.EventType.MOTION) {
-            const {x, width} = Main.layoutManager.primaryMonitor;
-            isAtClock = Math.abs(event.get_coords()[0] - x - width / 2) < CLOCK_REACH;
+            isAtClock = this._isClockAt(event.get_coords()[0]);
         } else if (type === Clutter.EventType.LEAVE) {
             isAtClock &&= Main.panel.contains(event.get_related());
         }
@@ -231,6 +239,11 @@ export class ShelfController {
                 !Main.overview.visible && this._settings.get_boolean('shelf-on-hover'));
         }
         return Clutter.EVENT_PROPAGATE;
+    }
+
+    _isClockAt(x) {
+        const {x: left, width} = Main.layoutManager.primaryMonitor ?? {};
+        return Math.abs(x - left - width / 2) < CLOCK_REACH;
     }
 
     _onHover(reason, active) {

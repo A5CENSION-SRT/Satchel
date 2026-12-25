@@ -21,7 +21,9 @@ const SLIDE_DISTANCE = 16;
 // A list of rows and emoji with one selected item. It is made of lines: emoji
 // share one, everything else has its own.
 export class ResultList {
-    constructor({images, onSelect, onClick}) {
+    // getClips returns all clips, in the order they are listed in.
+    constructor({images, getClips, onSelect, onClick}) {
+        this._getClips = getClips;
         this._onSelect = onSelect;
         this._onClick = onClick;
         this._options = {images, query: '', compact: false, cellWidth: 0, margin: 0};
@@ -73,9 +75,10 @@ export class ResultList {
         return this.items[this.selected] ?? null;
     }
 
-    // The marked clips that are listed, from top to bottom.
+    // The marked clips, also those that the search hides, from top to bottom.
     get marked() {
-        return this.items.map(({clip}) => clip).filter(clip => this._marked.has(clip?.id));
+        return this._marked.size === 0 ? []
+            : this._getClips().filter(({id}) => this._marked.has(id));
     }
 
     toggleMark() {
