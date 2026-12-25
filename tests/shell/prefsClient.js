@@ -382,7 +382,8 @@ async function testShortcuts() {
         dialog = await capture('Open Quill and emoji');
         await press('Super_L period');
         await dialogClosed();
-        await sleep(300);
+        // The Shell notices the new shortcut, and this process its answer, a moment later.
+        await waitFor(() => ibus.get_strv(IBUS_KEY).length === 1, 'the keys of IBus');
         equal([ibus.get_strv(IBUS_KEY), settings.get_strv('open-picker')],
             [['<Super>semicolon'], ['<Super>period']], 'Satchel takes these keys from IBus');
     }

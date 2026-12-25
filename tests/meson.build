@@ -9,12 +9,15 @@ endforeach
 foreach name : [
   'clipboard', 'extension', 'paste', 'popup', 'prefs', 'screenText',
   'shelf', 'shelfKeyboard', 'shortcuts',
+  'stress',
 ]
   test(name, files('shell/run.sh'),
     args: [files('shell' / name + '.js'), meson.project_build_root()],
     suite: 'shell',
     # IBus has to notice a changed setting, which takes a file monitor.
-    is_parallel: name != 'shortcuts',
-    timeout: 120,
+    is_parallel: name not in ['shortcuts', 'stress'],
+    # Meson would fill freed memory otherwise, which spoils the time measurements.
+    env: {'MALLOC_PERTURB_': '0'},
+    timeout: 150,
   )
 endforeach

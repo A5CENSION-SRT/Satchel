@@ -67,7 +67,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u GNOME_SETUP_DIS
     SATCHEL_TEST_DIR="$(dirname "$script")" \
     SHELL_BACKGROUND_IMAGE=/usr/share/gnome-shell/perf-background.xml \
     MUTTER_WM_CLASS_FILTER="${SATCHEL_WM_CLASSES:-Gnome-shell-perf-helper}" \
-    timeout --kill-after=5 "${SATCHEL_TEST_TIMEOUT:-60}" \
+    timeout --kill-after=5 "${SATCHEL_TEST_TIMEOUT:-120}" \
     dbus-run-session -- sh -c 'DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS exec "$@"' sh \
         gnome-shell --headless $monitors \
         --wayland-display satchel-test --no-x11 --automation-script "$script" > "$root/log" 2>&1 || true
