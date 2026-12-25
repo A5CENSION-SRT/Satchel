@@ -10,6 +10,7 @@ extension_dir = get_option('datadir') / 'gnome-shell' / 'extensions' / uuid
 
 subdir('src/extension')
 subdir('data/schemas')
+subdir('tests')
 
 summary({
   'UUID': uuid,

@@ -48,8 +48,11 @@ export function spawnClient(...args) {
     const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
     launcher.setenv('WAYLAND_DISPLAY', 'satchel-test', true);
     launcher.setenv('GDK_BACKEND', 'wayland', true);
-    return Meta.WaylandClient.new_subprocess(global.context, launcher,
+    const client = Meta.WaylandClient.new_subprocess(global.context, launcher,
         ['python3', GLib.build_filenamev([testDir, 'client.py']), ...args]);
+    // Otherwise the window stays on the screen after the client exits.
+    launcher.close();
+    return client;
 }
 
 export class Input {
@@ -83,19 +86,20 @@ export class Input {
     }
 }
 
-// Runs the test once the Shell is up, prints "TEST done N" and exits.
-export function runTest(callback) {
-    (async () => {
-        try {
-            await waitFor(() => !Main.layoutManager._startingUp, 'Shell startup');
-            Main.overview.hide();
-            await waitFor(() => !Main.overview.visible, 'overview to close');
-            await callback();
-        } catch (e) {
-            report('FAIL', `${e.message}\n${e.stack}`);
-            failures++;
-        }
-        report(`done ${failures}`);
-        global.context.terminate();
-    })();
+// The body of a test script's run(). Prints "TEST done N", N being the number
+// of failures; the Shell exits when run() returns.
+export async function runTest(callback) {
+    try {
+        // Not turned off in run.sh: without animations the Shell starts so fast
+        // that it misses its own signal and then ignores all shortcuts.
+        new Gio.Settings({schema_id: 'org.gnome.desktop.interface'})
+            .set_boolean('enable-animations', false);
+        Main.overview.hide();
+        await waitFor(() => !Main.overview.visible, 'overview to close');
+        await callback();
+    } catch (e) {
+        report('FAIL', `${e.message}\n${e.stack}`);
+        failures++;
+    }
+    report(`done ${failures}`);
 }

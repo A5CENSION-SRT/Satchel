@@ -9,4 +9,15 @@ configure_file(
   install_dir: extension_dir,
 )
 
-install_data('extension.js', install_dir: extension_dir)
+install_data(
+  'emoji.json',
+  'extension.js',
+  'prefs.js',
+  'service.js',
+  'stylesheet.css',
+  install_dir: extension_dir,
+)
+
+foreach dir : ['lib', 'platform', 'shelf', 'ui']
+  install_subdir(dir, install_dir: extension_dir)
+endforeach

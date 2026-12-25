@@ -9,7 +9,7 @@ You need GNOME Shell 50, Meson 1.1 or newer, Ninja and GJS.
 ```sh
 meson setup build --prefix="$HOME/.local"
 meson compile -C build
-meson test -C build --print-errorlogs
+meson test -C build --num-processes 3 --print-errorlogs
 ```
 
 Shell tests run in a private headless Shell with its own settings and data, so they don't touch your desktop.

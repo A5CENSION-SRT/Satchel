@@ -12,6 +12,11 @@ drag signals -> ShelfController -> shelf/shelf.js (separate GTK 4 process)
 ## Findings from testing on GNOME 50.1
 
 - `Main.inputMethod.commit(text)` inserts text into the focused client, emoji included. After a Shell popup closes, wait until `Main.inputMethod.currentFocus` is set again (about 5 ms).
+- Keys typed into a Shell entry go through IBus and come back later. A handler that acts on Enter at once overtakes the letters before it, so handle only events with `FLAG_INPUT_METHOD`.
+- IBus takes Super+. for its own emoji picker while a text field has focus. Changing `hotkey` in `org.freedesktop.ibus.panel.emoji` frees it at once.
+- GJS can't implement `Meta.SelectionSource.read_async()`, so a clip goes back on the clipboard in one format, offered under several names.
+- When an app exits, Mutter puts its text back on the clipboard without a password manager's secret mark.
+- Call `launcher.close()` after `Meta.WaylandClient.new_subprocess()`, or the window of a stopped client stays on screen.
 - `Main.inputMethod._cursorRect` holds the caret in stage coordinates. It is overwritten when a Shell entry takes focus, so read it *before* opening the popup. It is stale when `currentFocus` is null.
 - `global.backend.get_dnd()` emits `dnd-enter`, `dnd-position-change` and `dnd-leave` for client drags, outside the overview too.
 - A window started through `Meta.WaylandClient.new_subprocess()` can be identified with `owns_window()`, given `set_type(Meta.WindowType.DOCK)` and moved with `move_frame()`. It receives file drops and does not take focus.
@@ -43,7 +48,7 @@ Uses Gio and GLib only. All I/O is async.
 - `clips` — array in display order: pinned first (manual order), then unpinned (newest first).
 - `async add({text, formats: [{mime, bytes}]})` -> clip. `bytes` is `GLib.Bytes`. Equal content moves to the top and keeps its pin and tag. `kind` is worked out here via `detectKind`.
 - `async addQuill(tag, text)` -> clip, pinned and tagged.
-- `remove(id)`, `setPinned(id, pinned)`, `setTag(id, tag)` (a tag pins the clip), `setText(id, text)`, `move(id, delta)` (within its pinned/unpinned group), `touch(id)` (used now; unpinned go to the top), `clearUnpinned()`, `setHistoryLimit(n)`, `get(id)`
+- `remove(id)`, `setPinned(id, pinned)`, `setTag(id, tag)` (a tag pins the clip; unpinning clears the tag), `setText(id, text)`, `move(id, delta)` (within its pinned/unpinned group), `touch(id)` (used now; unpinned go to the top), `clearUnpinned()`, `setHistoryLimit(n)`, `get(id)`
 - `async readFormats(id)` -> `[{mime, bytes}]`
 - `blobPath(id, mimePrefix)` -> absolute path or null, for thumbnails
 - `connect(callback)` -> handler id, called after every change; `disconnect(id)`
@@ -51,9 +56,10 @@ Uses Gio and GLib only. All I/O is async.
 - `detectKind(text, mimes)` exported.
 
 ### lib/search.js
-- `export function search({query, scope, first, clips, emoji, limit = 60})` -> `[{type: 'clip'|'quill'|'emoji', clip?, emoji?}]`
+- `export function search({query, scope, first, clips, emoji, limit = 60, tabs})` -> `[{type: 'clip'|'quill'|'emoji', clip?, emoji?}]`
 - `scope`: `'all' | 'clipboard' | 'quill' | 'emoji'`. In `'all'`, results of `first` (`'clipboard'`, or `'quill'` meaning Quill then emoji) come before the others.
 - An exact tag match is always first, then tag prefix. A tagged clip appears once, as `quill`, unless the scope is `'clipboard'`. Case and accents are ignored; all query words must match.
+- `tabs` lists the sections that `'all'` may include.
 - An empty query returns the default listing for the scope or `first`.
 
 ### lib/emoji.js — `export class EmojiIndex`
@@ -66,9 +72,9 @@ Uses Gio and GLib only. All I/O is async.
 - Actions: open link, format JSON, upper/lower/title case, trim whitespace. `export function parseColor(text)` -> CSS colour string or null.
 
 ### platform/clipboardMonitor.js — `export class ClipboardMonitor`
-- `new ClipboardMonitor({onClip, isPaused, maxBytes})`; `onClip({text, formats})`. `isPaused` is a function called at copy time; `maxBytes` is a number and can be set later as a property.
+- `new ClipboardMonitor({onClip, isPaused, maxBytes})`; `onClip({text, formats, app})`, `app` being the name of the focused app or ''. `isPaused` is a function called at copy time; `maxBytes` is a number and can be set later as a property.
 - Reads all useful formats of one copy: text, HTML, RTF, one best image format, `text/uri-list`, `x-special/gnome-copied-files`. Drops copies that carry a password manager's secret mark. A newer copy cancels the reading of the older one.
-- `ignoreNext()` / `setClip(formats)`: `async setClip([{mime, bytes}])` puts a clip with **all** its formats on the clipboard without it being recorded again.
+- `async setClip([{mime, bytes}])` puts the most useful format on the clipboard without it being recorded again.
 
 ### platform/paster.js — `export class Paster`
 - `new Paster({monitor})`
@@ -94,10 +100,10 @@ Uses Gio and GLib only. All I/O is async.
 
 ### platform/shelfController.js — `export class ShelfController`
 - `new ShelfController({extensionPath, settings})`; `toggle()`, `show()`, `hide()`.
-- Shows the tray under the top bar when a client drag comes near it, hides it when the drag leaves without a drop and the shelf is empty. The helper starts on first use, and is restarted at most once if it crashes.
+- Shows the tray under the top bar when a client drag comes near it, hides it when the drag leaves. A count button in the top bar opens it again. The helper starts on first use, and is restarted at most once if it crashes.
 
 ### shelf/shelf.js
-- GTK 4 GJS program (`gjs -m`). Reads commands and writes events as JSON lines on stdin/stdout. Holds links to files, and saves dropped images that have no file in `~/.local/share/satchel/shelf/`. Contents survive a restart.
+- GTK 4 GJS program (`gjs -m`). Reads commands and writes events as JSON lines on stdin/stdout. Holds links to files, and saves dropped images that have no file in `~/.local/share/satchel/shelf/`. Contents survive a restart, in `shelf.json`. Items leave the shelf as copies; originals are never moved.
 
 ### service.js — `export class Service`
 - `new Service({store})` exports D-Bus object `/org/gnome/Shell/Extensions/Satchel`, interface `org.gnome.Shell.Extensions.Satchel`, on the Shell's connection, so `prefs.js` can manage Quill entries without touching the files: `ListQuills() -> a(sss)` (id, tag, text), `AddQuill(ss) -> s`, `UpdateQuill(sss)`, `RemoveQuill(s)`, `ClearHistory()`, signal `Changed`.
