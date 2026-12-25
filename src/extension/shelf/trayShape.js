@@ -42,8 +42,9 @@ class TrayShape extends Adw.Bin {
             return [min, natural, -1, -1];
         if (natural !== this._targetHeight) {
             this._targetHeight = natural;
-            // An animation cannot start while the window is being measured.
-            if (this.get_mapped())
+            // The Shell animates the first opening. A later change can't start its
+            // animation while the window is being measured.
+            if (this._height > 0 && this.get_mapped())
                 GLib.idle_add_once(GLib.PRIORITY_HIGH_IDLE, () => this._startResize());
             else
                 this._height = natural;

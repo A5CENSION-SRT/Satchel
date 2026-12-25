@@ -77,11 +77,16 @@ async function testShelf(satchel, name, {text, picture}) {
         shelf.put({uris});
         await sleep(500);
         shelf.show();
-        await waitFor(getShelf, 'the shelf');
+        const first = (await waitFor(getShelf, 'the shelf')).get_frame_rect();
         await sleep(600);
-        return getShelf().get_frame_rect();
+        const {x, y, width: w, height} = getShelf().get_frame_rect();
+        return {first, x, y, width: w, height};
     };
     const small = await show([text]);
+    check(small.first.height === small.height,
+        `${name}: it opens at its full height (${small.first.height} of ${small.height})`);
+    shelf.hide();
+    await waitFor(() => !getShelf(), 'the shelf to close');
     check(Math.abs(small.x * 2 + small.width - width) <= 2 && small.y === Main.panel.height,
         `${name}: the shelf is below the middle of the bar`);
     const large = await show([picture]);
