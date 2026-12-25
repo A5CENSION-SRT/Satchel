@@ -108,14 +108,11 @@ export async function createShelfScene() {
         const actor = tray();
         return actor?.opacity === 255 && actor.scale_y === 1 && actor;
     };
-    const badge = () => Object.entries(Main.panel.statusArea)
-        .find(([name]) => name.includes('shelf'))?.[1];
-    const count = () => badge().visible ? Number(badge().first_child.last_child.text) : 0;
-
     // The saved list of the shelf.
     const listPath = `${GLib.get_user_data_dir()}/satchel/shelf.json`;
     const readList = () => JSON.parse(new TextDecoder().decode(
         GLib.file_get_contents(listPath)[1])).uris;
+    const count = () => GLib.file_test(listPath, GLib.FileTest.EXISTS) ? readList().length : 0;
     const writeList = uris => {
         GLib.mkdir_with_parents(GLib.path_get_dirname(listPath), 0o700);
         GLib.file_set_contents(listPath, JSON.stringify({uris}));
@@ -123,7 +120,7 @@ export async function createShelfScene() {
 
     return {
         home, uri, picture, source, target, input, moveTo, drag, press,
-        tray, trayShown, badge, count, readList, writeList,
+        tray, trayShown, count, readList, writeList,
     };
 }
 
@@ -158,4 +155,13 @@ export async function screenshot(name) {
         .replace(null, false, Gio.FileCreateFlags.NONE, null);
     await new Shell.Screenshot().screenshot_area(0, 0, 1280, 720, stream);
     stream.close(null);
+}
+
+// Settings for a ShelfController that a test can change.
+export function createSettings(changes = {}) {
+    const values = {
+        'shelf-on-drag': true, 'shelf-on-hover': true, 'shelf-blur': true,
+        'shelf-open-delay': 150, 'shelf-close-delay': 250, ...changes,
+    };
+    return {values, get_boolean: key => values[key], get_int: key => values[key]};
 }

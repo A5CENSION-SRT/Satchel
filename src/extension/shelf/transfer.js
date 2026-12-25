@@ -13,10 +13,17 @@ for (const type of [Gdk.Drop, Gdk.Clipboard]) {
     Gio._promisify(type.prototype, 'read_value_async');
 }
 
+// More would be a document, not a note.
+const MAX_NOTE_LENGTH = 100_000;
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
-export function createProvider(uris) {
-    if (!uris.some(isLink)) {
+// `entries` is [{uri, note}], `note` being the text of a note or null.
+export function createProvider(entries) {
+    const uris = entries.filter(({note}) => note === null).map(({uri}) => uri);
+    const text = entries.map(({uri, note}) => note ?? uri).join('\n');
+    if (uris.length === 0)
+        return Gdk.ContentProvider.new_for_value(text);
+    if (uris.length === entries.length && !uris.some(isLink)) {
         const files = uris.map(uri => Gio.File.new_for_uri(uri));
         return Gdk.ContentProvider.new_for_value(Gdk.FileList.new_from_array(files));
     }
@@ -25,7 +32,7 @@ export function createProvider(uris) {
     return Gdk.ContentProvider.new_union([
         Gdk.ContentProvider.new_for_bytes('text/uri-list',
             encode(uris.map(uri => `${uri}\r\n`).join(''))),
-        Gdk.ContentProvider.new_for_bytes('text/plain;charset=utf-8', encode(uris.join('\n'))),
+        Gdk.ContentProvider.new_for_bytes('text/plain;charset=utf-8', encode(text)),
     ]);
 }
 
@@ -37,9 +44,9 @@ export function acceptedFormats() {
     return builder.to_formats().union_deserialize_mime_types();
 }
 
-// Returns whether anything was added. Images come before links, as a picture from a web
-// page offers its address too.
-export async function addFrom(source, items) {
+// Returns whether there was something to keep. A text goes to `onNote`. Images come before
+// links, as a picture from a web page offers its address too.
+export async function addFrom(source, items, onNote) {
     const {formats} = source;
     const types = formats.union_deserialize_gtypes();
     let uris = [];
@@ -58,8 +65,12 @@ export async function addFrom(source, items) {
             return false;
         const text = await source.read_value_async(String.$gtype, GLib.PRIORITY_DEFAULT, null);
         uris = text.trim().split(/\s+/);
-        if (!uris.every(isLink))
-            return false;
+        if (!uris.every(isLink)) {
+            const isNote = text.trim() !== '' && text.length <= MAX_NOTE_LENGTH;
+            if (isNote)
+                onNote(text);
+            return isNote;
+        }
     }
     items.add(uris);
     return true;

@@ -12,7 +12,9 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {check, report, runTest, sleep, waitFor} from './harness.js';
-import {createExtensionDir, createShelfScene, getMargins, screenshot} from './shelfUtils.js';
+import {
+    createExtensionDir, createSettings, createShelfScene, getMargins, screenshot,
+} from './shelfUtils.js';
 
 export function run() {
     return runTest(async () => {
@@ -20,12 +22,11 @@ export function run() {
         const {ShelfController} = await import(`file://${extensionPath}/platform/shelfController.js`);
         const {
             home, uri, picture, source, target, input, moveTo, drag,
-            tray, trayShown, badge, count, readList,
+            tray, trayShown, count, readList,
         } = await createShelfScene();
 
-        let onDrag = true;
-        let onHover = true;
-        const settings = {get_boolean: key => key === 'shelf-on-drag' ? onDrag : onHover};
+        const settings = createSettings();
+        const {values} = settings;
         // On the tray, but not on the icon in its middle.
         const besideHint = Main.layoutManager.primaryMonitor.width / 2 - 140;
         const drop = async number => {
@@ -49,9 +50,22 @@ export function run() {
 
         const pasted = [];
         const onPaste = (uris, copyOnly) => pasted.push({uris, copyOnly});
-        let shelf = new ShelfController({extensionPath, settings, onPaste});
+        // Stands in for the store of Satchel.
+        let notes = [];
+        const setNotes = changed => {
+            notes = changed;
+            shelf.setNotes(notes);
+        };
+        const onNote = text => {
+            const id = `note-${notes.length + 1}`;
+            setNotes([...notes, {id, text}]);
+            shelf.put({uris: [`satchel-note:${id}`]});
+        };
+        const callbacks = {onPaste, onNote};
+        let shelf = new ShelfController({extensionPath, settings, ...callbacks});
         await sleep(200);
-        check(!shelf._helper && !badge().visible, 'no helper and no badge before first use');
+        check(!shelf._helper, 'no helper right at login');
+        setNotes([]);
 
         // A drag that starts next to the bar and stays there.
         shelf._onDragEnter();
@@ -121,35 +135,27 @@ export function run() {
         check(new GLib.Bytes(saved).equal(new GLib.Bytes(original)), 'image data is saved unchanged');
         await screenshot('filled');
         await drop(4);
-        await sleep(600);
-        check(count() === 6, 'plain words are not accepted');
-        await screenshot('rejected');
+        await waitFor(() => count() === 7, 'the note');
+        check(notes[0]?.text === 'just some words' && readList()[6] === 'satchel-note:note-1',
+            'a dropped text becomes a quick note, and stays on the shelf');
+        await sleep(500);
+        await screenshot('note');
+        setNotes([{id: 'note-1', text: 'edited in Satchel'}, {id: 'other', text: 'not on the shelf'}]);
+        await sleep(300);
+        check(count() === 7, 'other notes do not come by themselves');
+        setNotes([]);
+        await waitFor(() => count() === 6, 'the note to go');
+        check(true, 'a note that is deleted in Satchel leaves the shelf');
 
         // The pointer is over the tray, so it stays; it closes after leaving.
-        await sleep(1500);
+        await sleep(700);
         check(trayShown(), 'the tray stays while the pointer is on it');
+        const left0 = GLib.get_monotonic_time();
         await moveTo(300, 380);
         await waitFor(() => !tray(), 'the tray to close');
-        check(badge().visible, 'the badge stays');
-        await screenshot('badge');
-
-        // Badge: hover, click, click.
-        const focus = global.display.focus_window;
-        const [badgeX, badgeY] = badge().get_transformed_position();
-        await moveTo(badgeX + badge().width / 2, badgeY + 10);
-        await waitFor(trayShown, 'the tray to open on hover');
-        check(global.display.focus_window === focus && isCentred(0),
-            'hovering the badge opens the tray in the middle, without focus');
-        input.button(true);
-        await sleep(40);
-        input.button(false);
-        await sleep(100);
-        await moveTo(300, 380);
-        await sleep(1500);
-        check(trayShown() && tray().meta_window.has_focus(), 'a click keeps it open and focuses it');
+        report('time to close after leaving (ms)', (GLib.get_monotonic_time() - left0) / 1000);
 
         // The clock.
-        await close();
         const middle = Main.layoutManager.primaryMonitor.width / 2;
         await moveTo(middle + 30, 300);
         const near = GLib.get_monotonic_time();
@@ -158,14 +164,31 @@ export function run() {
         report('time to open near the clock (ms)', (GLib.get_monotonic_time() - near) / 1000);
         check(isCentred(0) && !tray().meta_window.has_focus(),
             'the pointer near the clock opens the tray, without focus');
-        await sleep(1200);
+        await sleep(600);
         check(trayShown(), 'it stays while the pointer is there');
+        await moveTo(middle + 300, 12);
+        await sleep(600);
+        check(trayShown(), 'and moves along the bar above it');
         await moveTo(middle + 90, 90);
-        await sleep(1200);
+        await sleep(600);
         check(trayShown(), 'and while the pointer is on the tray');
         await moveTo(300, 380);
         await waitFor(() => !tray(), 'the tray to close');
         check(true, 'it closes after the pointer has left');
+
+        // Against the edge of the screen, as for a dock, without the delay.
+        values['shelf-open-delay'] = 1000;
+        input.move(middle + 60, 40);
+        await sleep(50);
+        for (let i = 0; i < 12; i++) {
+            input._pointer.notify_relative_motion(GLib.get_monotonic_time(), 0, -20);
+            await sleep(10);
+        }
+        await sleep(350);
+        check(trayShown(), 'a push against the edge opens it at once');
+        values['shelf-open-delay'] = 150;
+        await moveTo(300, 380);
+        await waitFor(() => !tray(), 'the tray to close');
         const {dateMenu} = Main.panel.statusArea;
         await moveTo(middle, 12);
         await waitFor(trayShown, 'the tray to open again');
@@ -190,11 +213,11 @@ export function run() {
         await moveTo(300, 12);
         await sleep(600);
         check(!tray(), 'the rest of the bar does not open it');
-        onHover = false;
+        values['shelf-on-hover'] = false;
         await moveTo(middle, 12);
         await sleep(600);
         check(!tray(), 'nor does the clock when that is switched off');
-        onHover = true;
+        values['shelf-on-hover'] = true;
         await moveTo(300, 380);
 
         // Several items with the mouse alone: the tray has no focus.
@@ -242,14 +265,45 @@ export function run() {
         check(true, 'the first press can drag an item out right away');
         await moveTo(middle, 12);
         await waitFor(trayShown, 'the tray');
+        const holding = async (key, action) => {
+            const notify = state => input._keyboard.notify_keyval(
+                GLib.get_monotonic_time(), Clutter[`KEY_${key}`], state);
+            notify(Clutter.KeyState.PRESSED);
+            await sleep(60);
+            await action();
+            notify(Clutter.KeyState.RELEASED);
+            await sleep(60);
+        };
+        // What Paste would take tells what is selected.
+        const getSelected = async () => {
+            pasted.length = 0;
+            const {x, y, width} = tray().meta_window.get_frame_rect();
+            await click(x + width - 210, y + 25);
+            await waitFor(() => pasted.length === 1 && !tray(), 'the items to paste');
+            await moveTo(middle, 200);
+            await moveTo(middle, 12);
+            await waitFor(trayShown, 'the tray');
+            await moveTo(middle, 60);
+            return pasted[0].uris.map(uri => readList().indexOf(uri)).join();
+        };
+        await click(...tile(1));
+        await click(...tile(3));
+        check(await getSelected() === '3', 'a click selects one item');
+        await click(...tile(1));
+        await holding('Shift_L', () => click(...tile(4)));
+        await screenshot('range');
+        check(await getSelected() === '1,2,3,4', 'Shift selects all in between');
+        await click(...tile(4));
+        await holding('Shift_L', () => click(...tile(2)));
+        await holding('Control_L', () => click(...tile(3)));
+        check(await getSelected() === '2,4', 'Ctrl takes one away again');
         await click(...tile(0));
-        await click(...tile(1));
-        await click(...tile(2));
-        await click(...tile(1));
+        await holding('Control_L', () => click(...tile(2)));
         await screenshot('selected');
+        pasted.length = 0;
         await dropOnTarget(...tile(2));
         await waitFor(() => target.title === 'target 2', 'two files on the target');
-        check(true, 'each click selects one more, and they are dragged out together');
+        check(true, 'the selected ones are dragged out together');
         const {x: left, y: top, width: wide} = tray().meta_window.get_frame_rect();
         const pasteAt = left + wide - 210;
         await click(pasteAt, top + 25);
@@ -291,11 +345,9 @@ export function run() {
         const process = shelf._helper.process;
         shelf.destroy();
         await waitFor(() => !tray() && !process.get_identifier(), 'the helper to stop');
-        check(!badge(), 'destroy() removes the badge and stops the helper');
+        check(true, 'destroy() stops the helper');
         GLib.unlink(`${home}/beach.png`);
-        shelf = new ShelfController({extensionPath, settings, onPaste});
-        await waitFor(() => count() === 5, 'the saved count');
-        check(true, 'the count is restored');
+        shelf = new ShelfController({extensionPath, settings, ...callbacks});
         shelf.toggle();
         await waitFor(trayShown, 'the tray to open');
         await sleep(500);
@@ -318,11 +370,23 @@ export function run() {
 
         // Clear.
         const clear = tray().meta_window.get_frame_rect();
-        input.move(clear.x + clear.width - 131, clear.y + 25);
-        await sleep(100);
-        input.button(true);
-        await sleep(40);
-        input.button(false);
+        const pressKey = async name => {
+            input.press(Clutter[`KEY_${name}`]);
+            await sleep(300);
+        };
+        const before = count();
+        const askToClear = () => click(clear.x + clear.width - 131, clear.y + 25);
+        await askToClear();
+        await screenshot('question');
+        check(count() === before && tray().meta_window.has_focus(), 'Clear asks first');
+        await pressKey('Escape');
+        check(count() === before && trayShown(), 'Esc keeps everything');
+        await askToClear();
+        await pressKey('Left');
+        await pressKey('Return');
+        check(count() === before && trayShown(), 'the arrows go to Cancel');
+        await askToClear();
+        await pressKey('Return');
         await waitFor(() => count() === 0, 'the shelf to be empty');
         check(readList().length === 0 && GLib.file_test(`${home}/Holiday photos`, GLib.FileTest.IS_DIR),
             'Clear empties the shelf only');
@@ -334,7 +398,7 @@ export function run() {
             shelf.destroy();
             await waitFor(() => !tray(), 'the tray to close');
             GLib.file_set_contents(`${GLib.get_user_data_dir()}/satchel/shelf.json`, contents);
-            shelf = new ShelfController({extensionPath, settings, onPaste});
+            shelf = new ShelfController({extensionPath, settings, ...callbacks});
             shelf.toggle();
             await waitFor(trayShown, 'the tray');
             await sleep(300);
@@ -469,14 +533,40 @@ export function run() {
         await waitFor(() => !tray(), 'the tray to close');
         access.reset('reduced-motion');
 
+        // Glass for Blur my Shell, when the bar is see-through.
+        const getGlass = () => tray().get_children()
+            .find(child => child.style_class?.includes('bms-popup-blur-target'));
+        shelf.show();
+        await waitFor(trayShown, 'the tray');
+        check(!getGlass(), 'there is no glass below a solid bar');
+        await close();
+        Main.panel.set_style('background-color: rgba(0, 0, 0, 0);');
+        await sleep(200);
+        shelf.show();
+        await waitFor(trayShown, 'the tray');
+        const glass = getGlass();
+        const shape = tray().meta_window.get_frame_rect();
+        check(glass?.get_transformed_position()[0] === shape.x + 40 &&
+            glass.width === shape.width - 80 && glass.height === shape.height,
+        'the glass has the shape of the tray');
+        glass.add_style_class_name('bms-popup-blurred');
+        check(shelf._isBlurred, 'and is tinted once it is blurred');
+        await close();
+        values['shelf-blur'] = false;
+        shelf.show();
+        await waitFor(trayShown, 'the tray');
+        check(!getGlass() && !shelf._isBlurred, 'without the setting it is solid again');
+        Main.panel.set_style(null);
+        await close();
+
         // Not on drag when switched off.
-        onDrag = false;
+        values['shelf-on-drag'] = false;
         await drag(0);
         await moveTo(besideHint, 60);
         await sleep(500);
         check(!tray(), 'the setting switches opening on drag off');
         input.button(false);
-        onDrag = true;
+        values['shelf-on-drag'] = true;
         shelf.destroy();
     });
 }

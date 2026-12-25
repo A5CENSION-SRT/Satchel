@@ -55,7 +55,21 @@
     </key>
     <key name="shelf-on-hover" type="b">
       <default>true</default>
-      <summary>Show a shelf with items when the pointer is near the clock</summary>
+      <summary>Show the shelf when the pointer comes to the clock</summary>
+    </key>
+    <key name="shelf-open-delay" type="i">
+      <range min="0" max="1000"/>
+      <default>150</default>
+      <summary>How long the pointer rests at the clock before the shelf opens, in ms</summary>
+    </key>
+    <key name="shelf-close-delay" type="i">
+      <range min="0" max="3000"/>
+      <default>250</default>
+      <summary>How long the shelf stays after the pointer has left, in ms</summary>
+    </key>
+    <key name="shelf-blur" type="b">
+      <default>true</default>
+      <summary>Let Blur my Shell blur what is behind the shelf</summary>
     </key>
     <key name="ocr-language" type="s">
       <default>'eng'</default>

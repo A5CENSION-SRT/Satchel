@@ -8,7 +8,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {applyAction} from './lib/actions.js';
 import {EmojiIndex} from './lib/emoji.js';
-import {linesToUris, urisToLines} from './lib/parts.js';
+import {getNoteId, toNoteUri} from './lib/noteUri.js';
+import {joinClips, linesToUris, urisToLines} from './lib/parts.js';
 import {PasteStack} from './lib/pasteStack.js';
 import {Store} from './lib/store.js';
 import {Caret} from './platform/caret.js';
@@ -61,7 +62,11 @@ export default class SatchelExtension extends Extension {
             extensionPath: this.path,
             settings: this._settings,
             onPaste: (uris, copyOnly) => this._reportFailure(this._pasteUris(uris, copyOnly)),
+            onNote: text => this._reportFailure(this._putTextOnShelf(text)),
+            onOpenNote: id => this._popup.openAt(id, this._caret.getAnchor()),
+            onCount: count => this._indicator?.setShelfCount(count),
         });
+        this._store.connect(() => this._syncNotes());
         this._popup = new Popup({
             store: this._store,
             emojiIndex: this._emoji,
@@ -74,6 +79,7 @@ export default class SatchelExtension extends Extension {
                 this._reportFailure(this._pasteParts(parts, clips, copyOnly)),
             onAction: (id, clip) => this._reportFailure(this._applyAction(id, clip)),
             onStack: clip => this._stack.push(clip.id),
+            onShelf: clips => this._reportFailure(this._putOnShelf(clips)),
             openPrefs: () => this.openPreferences(),
         });
         this._indicator = new Indicator({
@@ -204,10 +210,47 @@ export default class SatchelExtension extends Extension {
     }
 
     async _pasteUris(uris, copyOnly) {
-        const text = urisToLines(uris);
-        const hasFiles = uris.some(uri => !/^https?:/i.test(uri));
-        const content = hasFiles ? createFilesContent(text) : {text};
-        await this._deliver(content, this._isCopyOnly(copyOnly));
+        const items = uris.map(uri => this._toClip(uri)).filter(item => item);
+        const isCopyOnly = this._isCopyOnly(copyOnly);
+        const parts = joinClips(items);
+        // The clipboard has room for one part, so different kinds are copied as text.
+        await this._pasteParts(isCopyOnly && parts.length > 1 ? joinClips(items, true) : parts,
+            [], isCopyOnly);
+    }
+
+    // An item of the shelf as joinClips() takes it, or null for a note that is gone.
+    _toClip(uri) {
+        const noteId = getNoteId(uri);
+        if (noteId)
+            return this._store.get(noteId);
+        const isLink = /^https?:/i.test(uri);
+        return {kind: isLink ? 'link' : 'files', text: urisToLines([uri])};
+    }
+
+    _syncNotes() {
+        const notes = this._store.clips.filter(({note}) => note);
+        this._shelf.setNotes(notes.map(({id, text}) => ({id, text})));
+    }
+
+    async _putTextOnShelf(text) {
+        const {id} = await this._store.addNote(text);
+        this._shelf?.put({uris: [toNoteUri(id)]});
+    }
+
+    // Texts become quick notes, as the shelf keeps no text of its own.
+    async _putOnShelf(clips) {
+        for (const {id, kind, text, formats} of clips) {
+            if (kind === 'files') {
+                this._shelf.put({uris: linesToUris(text)});
+            } else if (kind === 'link') {
+                this._shelf.put({uris: [text.trim()]});
+            } else if (kind === 'image') {
+                const {mime} = formats.find(format => format.mime.startsWith('image/'));
+                this._shelf.put({images: [{path: this._store.blobPath(id, 'image/'), mime}]});
+            } else {
+                await this._putTextOnShelf(text);
+            }
+        }
     }
 
     _isCopyOnly(asked) {

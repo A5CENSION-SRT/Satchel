@@ -125,15 +125,44 @@ export function run() {
         check(await clipboardText() === 'first line\nsecond line' &&
             recent.join() === 'first line,second line', 'two clips are pasted together');
         store.remove(...store.clips.filter(({text}) => recent.includes(text)).map(({id}) => id));
-        satchel._shelf._onPaste(['https://example.org/a', 'https://example.org/b'], false);
+        satchel._shelf._callbacks.onPaste(['https://example.org/a', 'https://example.org/b'], false);
         await sleep(300);
         check(await clipboardText() === 'https://example.org/a\nhttps://example.org/b',
             'links from the shelf are pasted as text');
-        satchel._shelf._onPaste(['file:///tmp/a%20b', 'file:///tmp/c'], false);
+        satchel._shelf._callbacks.onPaste(['file:///tmp/a%20b', 'file:///tmp/c'], false);
         await sleep(300);
         const mimes = global.display.get_selection().get_mimetypes(Meta.SelectionType.SELECTION_CLIPBOARD);
         check(mimes[0] === 'text/uri-list' &&
             await clipboardText() === 'file:///tmp/a%20b\r\nfile:///tmp/c', 'and files as files');
+
+        // Notes are the same on the shelf and in Satchel.
+        const shelfList = `${GLib.get_user_data_dir()}/satchel/shelf.json`;
+        const onShelf = () => GLib.file_test(shelfList, GLib.FileTest.EXISTS)
+            ? new TextDecoder().decode(GLib.file_get_contents(shelfList)[1]) : '';
+        satchel._shelf._callbacks.onNote('buy oat milk');
+        await waitFor(() => onShelf().includes('satchel-note:'), 'the note on the shelf');
+        const note = store.clips.find(({text}) => text === 'buy oat milk');
+        check(note?.note && onShelf().includes(note.id), 'a dropped text is a quick note in Satchel');
+        satchel._shelf._callbacks.onPaste([`satchel-note:${note.id}`, 'https://example.org/a'], false);
+        await sleep(300);
+        check(await clipboardText() === 'buy oat milk\nhttps://example.org/a', 'which can be pasted from there');
+        satchel._shelf._callbacks.onOpenNote(note.id);
+        await sleep(200);
+        check(satchel._popup.isOpen && satchel._popup._list.item.clip.id === note.id,
+            'opening it shows it in the popup');
+        satchel._popup.close();
+        store.remove(note.id);
+        await waitFor(() => !onShelf().includes(note.id), 'the note to leave the shelf');
+        check(true, 'deleting it in Satchel takes it off the shelf');
+        const link = await store.add({text: 'https://example.org/clip', formats: []});
+        const [, png] = GLib.file_get_contents(
+            extension.dir.get_child('satchel.svg').get_path());
+        const picture = await store.add({text: '', formats: [{mime: 'image/png', bytes: new GLib.Bytes(png)}]});
+        await satchel._putOnShelf([link, picture]);
+        await waitFor(() => onShelf().includes('example.org/clip') && onShelf().includes('/satchel/shelf/Image'),
+            'the clips on the shelf');
+        check(true, 'clips can be put on the shelf');
+        store.remove(link.id, picture.id);
 
         // Paste stack.
         const [newest] = satchel._store.clips.filter(clip => !clip.pinned);

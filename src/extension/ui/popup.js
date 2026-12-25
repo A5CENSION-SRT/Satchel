@@ -29,7 +29,7 @@ import {WarmUp} from './warmUp.js';
 // Connects the parts of the popup, and keeps what is searched and in which mode.
 export class Popup {
     constructor({
-        store, emojiIndex, settings, onPaste, onPasteParts, onAction, onStack, openPrefs,
+        store, emojiIndex, settings, onPaste, onPasteParts, onAction, onStack, onShelf, openPrefs,
     }) {
         this._store = store;
         this._emojiIndex = emojiIndex;
@@ -38,6 +38,7 @@ export class Popup {
         this._onPasteParts = onPasteParts;
         this._onAction = onAction;
         this._onStack = onStack;
+        this._onShelf = onShelf;
         this._openPrefs = openPrefs;
 
         this._first = 'clipboard';
@@ -144,6 +145,7 @@ export class Popup {
             searchBox: this._searchBox,
             footer: this._footer,
             onStack: this._onStack,
+            onShelf: this._onShelf,
             popup: {
                 paste: (item, options) => this._paste(item, options),
                 pasteMarked: options => this._pasteMarked(options),
@@ -228,6 +230,12 @@ export class Popup {
             this._frame.drawUnseen();
         });
         this._warmUp = new WarmUp(steps, () => this._frame.hide());
+    }
+
+    // Shows one clip, such as a note from the shelf.
+    openAt(id, anchor) {
+        this.open('clipboard', anchor);
+        this._refresh(id);
     }
 
     close() {
@@ -448,13 +456,15 @@ export class Popup {
 
     // Once a clip is marked, a plain click marks others.
     _onListClicked(button, {shift, ctrl}) {
-        const isMarking = ctrl || this._list.marked.length > 0;
+        const canMark = this._list.item.clip && this._mode === 'search';
         if (button === Clutter.BUTTON_SECONDARY)
             this._openActions();
-        else if (isMarking && this._list.item.clip && this._mode === 'search')
+        else if (canMark && shift)
+            this._list.markRange();
+        else if (canMark && (ctrl || this._list.marked.length > 0))
             this._list.toggleMark();
         else
-            this._activate(shift);
+            this._activate();
     }
 
     _onSelect(name) {
@@ -585,6 +595,7 @@ export class Popup {
                 return Boolean(command);
             },
             undo: () => this._commands.undo(),
+            clearHistory: () => this._commands.clearHistory(),
             keepNote: () => this._keepNote(),
             newQuill: () => {
                 if (this._tabBar.scopes.includes('quill'))

@@ -15,15 +15,19 @@ const MIN_LIGHT = 0.5;
 const SHADE_STEP = 0.95;
 const FADE_STEP = 0.9;
 
+export function isBarSeeThrough() {
+    return Main.panel.get_theme_node().get_background_color().alpha < 255;
+}
+
 // The background for the shelf, so that it looks like a part of the top bar:
 // {color, dark}, a CSS colour and whether it is meant for light text.
 export async function getBarLook(monitor) {
     const node = Main.panel.get_theme_node();
     const dark = getLuminance(toRgb(node.get_foreground_color())) > 0.5;
     const themeColor = node.get_background_color();
-    const rgb = themeColor.alpha === 255
-        ? toRgb(themeColor)
-        : await pickReadableColor(monitor, dark) ?? toRgb(themeColor);
+    const rgb = isBarSeeThrough()
+        ? await pickReadableColor(monitor, dark) ?? toRgb(themeColor)
+        : toRgb(themeColor);
     return {color: `rgb(${makeReadable(rgb, dark).map(Math.round).join()})`, dark};
 }
 

@@ -25,7 +25,7 @@
 - An exact Quill name always ranks first.
 - Left and Right change the tab too, and move along a row of emoji first.
 - Choosing an emoji keeps the popup open, for several in a row. Shift+Enter inserts one and closes.
-- Several clips can be marked, with Shift+Up and Shift+Down, Ctrl+S or Ctrl and a click, and then pasted, copied, removed or put on the paste stack together. They stay marked while something else is searched for. Once one is marked, a plain click marks more. Texts are joined, one per line, files are pasted as one list, and images one after the other.
+- Several clips can be marked, with Shift+Up and Shift+Down, Ctrl+S, Ctrl and a click, or Shift and a click for all in between, and then pasted, copied, removed or put on the paste stack together. They stay marked while something else is searched for. Once one is marked, a plain click marks more. Texts are joined, one per line, files are pasted as one list, and images one after the other.
 - Arrows move, Tab changes tab, Enter pastes and copies, Shift+Enter pastes copied files as their paths, Ctrl+P pins, Ctrl+F filters, Ctrl+Home and Ctrl+End go to the first and last item.
 
 **Clipboard**: text, images, files, links, colours and emoji. Pins, tags, reordering, private mode and merged duplicates. Entries marked secret by password managers are skipped.
@@ -43,6 +43,8 @@
 - When a search finds no Quill entry, the list offers "New Quill entry" as its last row.
 - Deleting or unpinning an entry asks first, in the popup and in the settings. It can still be undone afterwards.
 - Ctrl+T on a clip names it, which turns it into a Quill entry. Ctrl+E edits an entry.
+
+**Clear history**: Ctrl+Shift+Delete or the actions menu, after a question. Pinned clips, notes and Quill stay, and undo works.
 
 **Undo**: a deleted clip can be brought back for 5 minutes, with Ctrl+Z in the popup or an Undo button.
 
@@ -65,9 +67,13 @@
 
 **Shelf**: drag files and folders in at the top bar, and drag them out later. Holds links to files, not copies. It always opens in the middle of the top bar, under the clock, on the screen in use. It looks like a part of the bar: in its colour, joined by curves, growing out of it and going back into it. It opens and closes smoothly, and the drop area lights up with an icon as a file comes close.
 
-- With items on it, it opens when the pointer comes near the clock, and closes after the pointer has left. A click on the clock still opens the calendar, and closes the shelf. A setting turns this off.
-- Each click selects one more item, without a key to hold. The selected items, or all when none is selected, are dragged out, pasted into the app behind the shelf, copied or removed together. Ctrl+Enter pastes from the keyboard. A double click opens an item.
-- On a see-through bar it takes the colour of the part that suits its text best, and fades it to grey rather than making it muddy.
+- It opens at the clock like a dock: when the pointer rests there for a moment, or at once when it pushes against the edge above. It closes shortly after the pointer has left. A click on the clock still opens the calendar, and closes the shelf. Settings change both delays or turn this off.
+- A text that is dropped becomes a quick note in Satchel, and stands on the shelf as one. It is the same note: deleted in Satchel, it leaves the shelf. Taken off the shelf, it stays in Satchel. A double click shows it in the popup.
+- Ctrl+D in the popup puts clips on the shelf. Texts become quick notes on the way.
+- Items are selected as in a file manager: a click selects one, Ctrl adds or takes away one, and Shift selects all in between. The selected items, or all when none is selected, are dragged out, pasted into the app behind the shelf, copied or removed together. Ctrl+Enter pastes from the keyboard. A double click opens an item.
+- Clear asks before it empties the shelf. Files stay where they are. The arrows, Enter and Esc answer.
+- Below a see-through bar, Blur my Shell blurs what is behind the shelf, with the effect chosen for menus. Without it, the shelf takes the colour of the bar that suits its text best, and fades it to grey rather than making it muddy.
+- There is no icon for it in the top bar. The menu of Satchel shows how many items it has.
 
 **Paste stack**: copy several items, then paste them in order.
 
@@ -83,7 +89,7 @@
 - **Every action works from the keyboard and with the mouse**, in the popup, the top bar menu and the shelf.
 - **Settings cover each feature:** shortcuts, history size, clip size, private mode, Quill entries, shelf behaviour and screen text language.
 - **Fast:** the popup opens in about 50 ms or less.
-- **Light:** no polling and no timers while idle, so idle CPU use is about zero. Work happens only on a copy, a key press or a drag. The shelf helper runs only while there are items on the shelf, so that it opens at once, and for 5 minutes after it was last used.
+- **Light:** no polling and no timers while idle, so idle CPU use is about zero. Work happens only on a copy, a key press or a drag. The shelf helper keeps running, as the shelf has to open at once at the clock. It takes no CPU time then, and about 65 MB of memory. With that turned off, it stops 5 minutes after it was last used.
 - **Settings live in GNOME's Extensions app**, through the extension's own preferences window.
 
 ## Settings
@@ -95,7 +101,7 @@
 | Quill | Add, edit, search and delete entries; export and import |
 | Shortcuts | Edit or clear each shortcut, with a warning when it is already taken |
 | Clipboard | Paste directly or only copy, history size, clip size, auto-clear, private mode, clear history |
-| Shelf and screen text | Open the shelf on drag, and near the clock when it has items; text language |
+| Shelf and screen text | Open the shelf on drag and at the clock, both delays, blur; text language |
 
 - Changes apply at once, without a restart.
 - At least one tab stays on. Turning a tab off also takes it out of the search.

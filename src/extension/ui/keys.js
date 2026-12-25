@@ -101,7 +101,7 @@ function findFormAction({symbol, shift}, actions) {
     return null;
 }
 
-function findControlAction({symbol, char}, actions) {
+function findControlAction({symbol, char, shift}, actions) {
     if (ENTER_KEYS.includes(symbol))
         return actions.keepNote;
     if (symbol === Clutter.KEY_Page_Up)
@@ -112,6 +112,8 @@ function findControlAction({symbol, char}, actions) {
         return () => actions.moveLines(-Infinity);
     if (symbol === Clutter.KEY_End)
         return () => actions.moveLines(Infinity);
+    if (symbol === Clutter.KEY_Delete)
+        return shift ? actions.clearHistory : null;
     return {
         ',': actions.showSettings,
         'f': actions.openFilters,

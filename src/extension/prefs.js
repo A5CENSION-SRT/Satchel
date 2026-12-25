@@ -115,6 +115,11 @@ function spinRow(settings, key, title, subtitle, step) {
     return row;
 }
 
+function isBlurMyShellOn() {
+    const shell = new Gio.Settings({schema_id: 'org.gnome.shell'});
+    return shell.get_strv('enabled-extensions').includes(BLUR_MY_SHELL);
+}
+
 // The choices are in the order of the enum in the schema.
 function enumRow(settings, key, title, choices) {
     const row = new Adw.ComboRow({title, model: Gtk.StringList.new(choices)});
@@ -237,8 +242,7 @@ function appearancePage(settings) {
         switchRow(settings, 'show-preview', _('Preview'),
             _('Show the selected item beside the popup')),
     ].forEach(row => popup.add(row));
-    const shell = new Gio.Settings({schema_id: 'org.gnome.shell'});
-    if (shell.get_strv('enabled-extensions').includes(BLUR_MY_SHELL)) {
+    if (isBlurMyShellOn()) {
         popup.add(switchRow(settings, 'popup-blur', _('Blur'),
             _('Uses the effect chosen for menus in Blur my Shell')));
     }
@@ -734,8 +738,16 @@ function shelfPage(settings) {
     const shelf = new Adw.PreferencesGroup({title: _('Shelf')});
     shelf.add(switchRow(settings, 'shelf-on-drag', _('Show When Dragging'),
         _('Open the shelf when you drag something to the top bar')));
-    shelf.add(switchRow(settings, 'shelf-on-hover', _('Show Near the Clock'),
-        _('Open a shelf that has items when the pointer comes near the clock')));
+    shelf.add(switchRow(settings, 'shelf-on-hover', _('Show at the Clock'),
+        _('Rest the pointer at the clock, or push it against the edge above')));
+    shelf.add(spinRow(settings, 'shelf-open-delay', _('Opening Delay'),
+        _('How long the pointer rests at the clock, in milliseconds'), 50));
+    shelf.add(spinRow(settings, 'shelf-close-delay', _('Closing Delay'),
+        _('How long the shelf stays after the pointer has left, in milliseconds'), 50));
+    if (isBlurMyShellOn()) {
+        shelf.add(switchRow(settings, 'shelf-blur', _('Blur'),
+            _('Uses the effect chosen for menus in Blur my Shell')));
+    }
     page.add(shelf);
 
     const screenText = new Adw.PreferencesGroup({

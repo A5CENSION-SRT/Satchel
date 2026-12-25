@@ -147,6 +147,7 @@ async function setUp() {
         onPasteParts: (parts, clips, copyOnly) => calls.push({parts, clips, copyOnly}),
         onAction: (id, clip) => calls.push({id, clip}),
         onStack: clip => calls.push({stack: clip.id}),
+        onShelf: clips => calls.push({shelf: clips}),
         openPrefs: () => calls.push({prefs: true}),
     };
     const input = new Input();
@@ -670,14 +671,25 @@ async function testConfirming(t) {
 
     // With the mouse, through the actions.
     await t.click(t.cellOf(({clip}) => clip?.id === id), Clutter.BUTTON_SECONDARY);
-    const last = popup._list.items.length - 1;
-    popup._list.select(last);
+    const removing = popup._list.items.findIndex(({action}) => action.label === 'Remove');
+    popup._list.select(removing);
     await sleep(200);
-    await t.click(popup._list.getCell(last));
+    await t.click(popup._list.getCell(removing));
     check(isAsking(), 'Remove in the actions asks');
     await sleep(200);
     await t.click(popup._confirmView._confirm);
     check(!store.get(id) && popup.isOpen, 'a click deletes it');
+
+    const before = store.clips.length;
+    await t.press('Control_L', 'Shift_L', 'Delete');
+    check(isAsking() && store.clips.length === before, 'clearing the history asks');
+    await sleep(250);
+    await screenshot('clear');
+    await t.press('Return');
+    check(store.clips.every(({pinned}) => pinned) && t.message() === 'History cleared',
+        'and leaves what is pinned');
+    await t.press('Control_L', 'z');
+    check(store.clips.length === before, 'one undo brings all of it back');
     popup.close();
 }
 
@@ -722,6 +734,29 @@ async function testMarking(t) {
     await t.click(cell(two));
     await t.click(popup._footer._paste);
     check(t.last().parts?.[0].text === 'one\ntwo', 'the mouse can choose and paste them too');
+
+    // With Shift, from the one marked last. Ctrl takes one away.
+    await t.open();
+    const holding = async (key, target) => {
+        const notify = state => t.input._keyboard.notify_keyval(
+            GLib.get_monotonic_time(), Clutter[`KEY_${key}`], state);
+        notify(Clutter.KeyState.PRESSED);
+        await sleep(60);
+        await t.click(cell(target));
+        notify(Clutter.KeyState.RELEASED);
+        await sleep(60);
+    };
+    await holding('Control_L', one);
+    await holding('Shift_L', three);
+    check(marked() === [one, two, three].join(), 'Shift and a click mark all in between');
+    await holding('Control_L', two);
+    check(marked() === [one, three].join() && popup.isOpen, 'Ctrl and a click take one away');
+
+    // To the shelf.
+    const {length} = t.calls;
+    await t.press('Control_L', 'd');
+    check(t.calls.length === length + 1 && t.last().shelf.map(({id}) => id).join() ===
+        [one, three].join() && marked() === '', 'Ctrl+D puts them on the shelf');
 
     await t.open();
     t.select(({clip}) => clip?.id === one);

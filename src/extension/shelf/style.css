@@ -129,6 +129,7 @@ window.shelf:backdrop {
 }
 
 /* :focus-visible would fade after a few seconds. */
+.shelf:not(:backdrop) .confirm button:focus,
 .shelf:not(:backdrop) .tile:focus {
     outline: 2px solid var(--accent-color);
     outline-offset: -2px;
@@ -137,6 +138,18 @@ window.shelf:backdrop {
 .shelf .tile.missing image:not(.check),
 .shelf .tile.missing .caption:not(.error) {
     opacity: 0.5;
+}
+
+.shelf .paper {
+    padding: 5px 7px;
+    border-radius: 6px;
+    font-size: 9px;
+    color: #3d3846;
+    background-color: #f9f0c3;
+}
+
+.shelf .confirm {
+    margin: 18px 24px 22px;
 }
 
 .shelf .preview {

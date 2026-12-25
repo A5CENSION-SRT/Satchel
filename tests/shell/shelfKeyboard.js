@@ -9,7 +9,9 @@ import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {check, runTest, sleep, waitFor} from './harness.js';
-import {createExtensionDir, createShelfScene, getMargins, screenshot} from './shelfUtils.js';
+import {
+    createExtensionDir, createSettings, createShelfScene, getMargins, screenshot,
+} from './shelfUtils.js';
 
 export function run() {
     return runTest(async () => {
@@ -20,7 +22,7 @@ export function run() {
             tray, trayShown, count, readList, writeList,
         } = await createShelfScene();
 
-        const settings = {get_boolean: () => true};
+        const settings = createSettings({'shelf-on-hover': false});
         const pasted = [];
         const onPaste = uris => pasted.push(uris);
         let shelf = new ShelfController({extensionPath, settings, onPaste});
@@ -75,7 +77,10 @@ export function run() {
             'a double click to open a file');
         check(true, 'a double click opens an item');
         await moveTo(trayX + 20, trayY + 25);
-        await press('Left');
+        await close();
+        shelf.toggle();
+        await waitFor(trayShown, 'the tray');
+        await sleep(300);
         for (const key of ['Right', 'space', 'Right', 'Right', 'space'])
             await press(key);
         await screenshot('keyboard');
@@ -156,9 +161,12 @@ export function run() {
         shelf.destroy();
         writeList([uri('Key 0.txt')]);
         shelf = new ShelfController({extensionPath, settings, idleTime: 400});
-        await waitFor(() => shelf._helper?.isReady, 'the helper to start for the item');
+        settings.values['shelf-on-hover'] = true;
+        shelf._ensureHelper();
+        await waitFor(() => shelf._helper?.isReady, 'the helper');
         await sleep(600);
-        check(shelf._helper && !tray() && count() === 1, 'it is kept ready while there are items');
+        check(shelf._helper && !tray(), 'it is kept ready while the pointer can open the shelf');
+        settings.values['shelf-on-hover'] = false;
         shelf.toggle();
         await waitFor(trayShown, 'the tray');
         await press('Control_L', 'c');

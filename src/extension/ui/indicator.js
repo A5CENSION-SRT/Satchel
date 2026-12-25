@@ -35,7 +35,7 @@ class SatchelIndicator extends PanelMenu.Button {
 
         this._addAction(_('Open Satchel'), onOpen);
         this._addAction(_('Copy Text From Screen'), onCopyScreenText);
-        this._addAction(_('Shelf'), onToggleShelf);
+        this._shelfItem = this._addAction(_('Shelf'), onToggleShelf);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         this._collectItem = new PopupMenu.PopupSwitchMenuItem(
@@ -71,10 +71,15 @@ class SatchelIndicator extends PanelMenu.Button {
 
     // Closes the menu first, so that its grab does not block the popup or the screen selection.
     _addAction(label, callback) {
-        this.menu.addAction(label, () => {
+        return this.menu.addAction(label, () => {
             this.menu.close(PopupAnimation.NONE);
             callback();
         });
+    }
+
+    setShelfCount(count) {
+        this._shelfItem.label.text = count === 0 ? _('Shelf')
+            : ngettext('Shelf (%d item)', 'Shelf (%d items)', count).format(count);
     }
 
     _syncIcon() {

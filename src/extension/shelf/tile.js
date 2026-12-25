@@ -20,10 +20,13 @@ const ATTRIBUTES = 'standard::display-name,standard::icon,standard::content-type
 
 export const Tile = GObject.registerClass(
 class SatchelShelfTile extends Gtk.FlowBoxChild {
-    constructor({uri, _, onClick, onOpen, onRemove}) {
+    constructor({uri, _, onPress, onClick, onOpen, onRemove}) {
         super({css_classes: ['tile'], width_request: TILE_WIDTH});
         this.uri = uri;
         this.isMissing = false;
+        // The text of a note, or null.
+        this.note = null;
+        this._noteName = _('Note');
 
         const box = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 4});
         box.append(this._createPreview());
@@ -40,12 +43,13 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
             css_classes: ['check'],
         }));
 
-        // Without a modifier key, as keys go to the app behind the shelf.
         this.clickGesture = new Gtk.GestureClick();
+        this.clickGesture.connect('pressed', onPress);
         this.clickGesture.connect('released', (_gesture, presses) => {
-            onClick();
             if (presses === 2)
                 onOpen();
+            else
+                onClick();
         });
         this.add_controller(this.clickGesture);
     }
@@ -62,6 +66,17 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
         this._preview = new Gtk.Stack({height_request: PREVIEW_SIZE});
         this._preview.add_child(this._icon);
         this._preview.add_child(this._picture);
+        this._paper = new Gtk.Label({
+            wrap: true,
+            wrap_mode: Pango.WrapMode.WORD_CHAR,
+            ellipsize: Pango.EllipsizeMode.END,
+            lines: 4,
+            xalign: 0,
+            yalign: 0,
+            max_width_chars: 1,
+            css_classes: ['paper'],
+        });
+        this._preview.add_child(this._paper);
         return this._preview;
     }
 
@@ -76,13 +91,13 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
             hexpand: true,
             css_classes: ['caption'],
         });
-        this._note = new Gtk.Label({
+        this._missingLabel = new Gtk.Label({
             label: _('Missing'),
             visible: false,
             css_classes: ['caption', 'error'],
         });
         box.append(this._name);
-        box.append(this._note);
+        box.append(this._missingLabel);
     }
 
     _createRemoveButton(tooltip, onRemove) {
@@ -105,6 +120,14 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
     }
 
     async refresh() {
+        if (this.note !== null) {
+            this._name.label = this._noteName;
+            this._paper.label = this.note.trim().slice(0, 200);
+            this._preview.visible_child = this._paper;
+            this.tooltip_text = this.note.trim().slice(0, 1000);
+            return;
+        }
+
         const file = Gio.File.new_for_uri(this.uri);
         if (isLink(this.uri)) {
             this._name.label = this.uri.replace(/^https?:\/\/(www\.)?/i, '');
@@ -123,7 +146,7 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
         }
 
         this.isMissing = info === null;
-        this._note.visible = this.isMissing;
+        this._missingLabel.visible = this.isMissing;
         this._name.label = info?.get_display_name() ?? file.get_basename();
         if (this.isMissing) {
             this.add_css_class('missing');
@@ -154,6 +177,7 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
                 pixbuf.width / this.scale_factor, pixbuf.height / this.scale_factor);
             this._preview.visible_child = this._picture;
         } catch {
+            // The icon stays.
         }
     }
 });

@@ -42,6 +42,7 @@ export class ResultList {
         this._lineOfItem = [];
         // Ids of the clips to paste together, also of those that a search hides.
         this._marked = new Set();
+        this._lastMarkedId = null;
     }
 
     configure({compact, width, height}) {
@@ -80,6 +81,22 @@ export class ResultList {
             return;
         if (!this._marked.delete(id))
             this._marked.add(id);
+        this._lastMarkedId = id;
+        this._onMarked();
+    }
+
+    // Marks all rows from the one that was marked last to the selected one.
+    markRange() {
+        const from = this.items.findIndex(({clip}) => clip?.id === this._lastMarkedId);
+        if (from < 0) {
+            this.toggleMark();
+            return;
+        }
+        const [first, last] = [from, this.selected].sort((a, b) => a - b);
+        for (const {clip} of this.items.slice(first, last + 1)) {
+            if (clip)
+                this._marked.add(clip.id);
+        }
         this._onMarked();
     }
 
@@ -99,6 +116,7 @@ export class ResultList {
     }
 
     clearMarks() {
+        this._lastMarkedId = null;
         if (this._marked.size === 0)
             return;
         this._marked.clear();

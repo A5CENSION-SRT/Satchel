@@ -4,14 +4,21 @@
 // The shelf window. It runs as its own process because dropped files are only
 // available to a Wayland client, not to Shell code. ShelfController starts it
 // and talks to it with one JSON object per line:
-//   stdin:  {cmd: 'show', color, dark}, with the look of the top bar
+//   stdin:  {cmd: 'show' | 'look', color, dark}, with the look of the top bar
 //           {cmd: 'hide'}
+//           {cmd: 'notes', notes: [{id, text}]}, all quick notes of Satchel
+//           {cmd: 'add', uris, images: [{path, mime}]}
+//           {cmd: 'modifiers', shift, ctrl}, the answer to 'press'
 //           {cmd: 'contents', active}, whether to show more than the tray itself
 //           {cmd: 'near', active}, a drag that could be dropped here is close
 //   stdout: {event: 'count', count}, also sent once when the helper is ready
 //           {event: 'hover' | 'drag' | 'receive', active}
 //           {event: 'clipboard', active}, whether it holds items from here
 //           {event: 'paste', uris}, into the app that was used before
+//           {event: 'note', text}, a text to keep as a quick note
+//           {event: 'open-note', id}
+//           {event: 'press'}, the mouse button on an item
+//           {event: 'ask', active}, whether a question waits for an answer
 //           {event: 'close'}
 
 import Adw from 'gi://Adw?version=1';
@@ -22,12 +29,14 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 import System from 'system';
 
+import {getNoteId} from '../lib/noteUri.js';
 import {ShelfItems} from './items.js';
 import {Tile} from './tile.js';
 import {TrayShape} from './trayShape.js';
 import {acceptedFormats, addFrom, createProvider} from './transfer.js';
 
 Gio._promisify(Gio.DataInputStream.prototype, 'read_line_async', 'read_line_finish_utf8');
+Gio._promisify(Gio.File.prototype, 'read_async');
 
 const COLUMNS = 6;
 
@@ -52,8 +61,8 @@ function countItems(count) {
     return GLib.dngettext(domain, '%d item', '%d items', count).replace('%d', count);
 }
 
-function existingUris(tiles) {
-    return tiles.filter(tile => !tile.isMissing).map(tile => tile.uri);
+function withoutMissing(tiles) {
+    return tiles.filter(tile => !tile.isMissing);
 }
 
 // They run before the widget's own keys; FlowBox, for one, keeps Escape.
@@ -77,6 +86,9 @@ class Shelf {
     constructor() {
         this._items = new ShelfItems(GLib.build_filenamev([GLib.get_user_data_dir(), 'satchel']));
         this._tiles = new Map();
+        this._modifiers = {shift: false, ctrl: false};
+        // Where a selection with Shift starts.
+        this._anchor = null;
         this._buildWindow();
         this._items.load();
         this._items.onChanged = () => this._sync();
@@ -84,16 +96,44 @@ class Shelf {
     }
 
     show(color, dark) {
-        this._shape.setColor(color);
-        Adw.StyleManager.get_default().color_scheme = dark
-            ? Adw.ColorScheme.FORCE_DARK : Adw.ColorScheme.FORCE_LIGHT;
+        this.setLook(color, dark);
+        this._endQuestion();
         this._grid.unselect_all();
+        this._anchor = null;
         this._tiles.forEach(tile => tile.refresh());
         this._window.present();
     }
 
+    setLook(color, dark) {
+        this._shape.setColor(color);
+        Adw.StyleManager.get_default().color_scheme = dark
+            ? Adw.ColorScheme.FORCE_DARK : Adw.ColorScheme.FORCE_LIGHT;
+    }
+
     hide() {
         this._window.visible = false;
+    }
+
+    setNotes(notes) {
+        this._items.setNotes(notes);
+    }
+
+    setModifiers(shift, ctrl) {
+        this._modifiers = {shift, ctrl};
+    }
+
+    async put(uris, images) {
+        if (uris.length > 0)
+            this._items.add(uris);
+        for (const {path, mime} of images) {
+            try {
+                const stream = await Gio.File.new_for_path(path).read_async(
+                    GLib.PRIORITY_DEFAULT, null);
+                await this._items.addImage(stream, mime);
+            } catch (e) {
+                printerr(`Satchel: an image could not be put on the shelf: ${e.message}`);
+            }
+        }
     }
 
     showContents(active) {
@@ -113,10 +153,17 @@ class Shelf {
         box.append(this._createHeader());
         box.append(this._createGrid());
         this._itemsBox = box;
+        this._confirmBox = this._createConfirm();
+        this._pages = new Gtk.Stack({
+            transition_type: Gtk.StackTransitionType.CROSSFADE,
+            vhomogeneous: false,
+        });
+        this._pages.add_child(box);
+        this._pages.add_child(this._confirmBox);
 
         // Covers the items during a drag, and is all there is on an empty shelf.
         const hint = this._createHint();
-        this._content = new Gtk.Overlay({child: box, css_classes: ['content']});
+        this._content = new Gtk.Overlay({child: this._pages, css_classes: ['content']});
         this._content.add_overlay(hint);
         this._content.set_measure_overlay(hint, true);
         this._addDropTarget(this._content);
@@ -143,11 +190,11 @@ class Shelf {
             () => send('clipboard', {active: this._clipboard.local}));
 
         this._window.connect('notify::is-active', () => {
-            if (this._window.is_active)
+            if (this._window.is_active && !this._isAsking)
                 this._focusTile(0);
         });
         addShortcuts(this._window, {
-            'Escape': () => send('close'),
+            'Escape': () => this._isAsking ? this._endQuestion() : send('close'),
             '<Control>v': () => this._add(this._clipboard),
         });
     }
@@ -170,7 +217,7 @@ class Shelf {
         });
         this._pasteButton.connect('clicked', () => this._paste(this._selectedOrAll()));
         this._clearButton = new Gtk.Button({css_classes: ['flat']});
-        this._clearButton.connect('clicked', () => this._remove(this._selectedOrAll()));
+        this._clearButton.connect('clicked', () => this._clear());
         const closeButton = new Gtk.Button({
             icon_name: 'window-close-symbolic',
             tooltip_text: _('Close'),
@@ -183,6 +230,71 @@ class Shelf {
         buttons.append(this._clearButton);
         buttons.append(closeButton);
         return new Gtk.CenterBox({start_widget: handle, end_widget: buttons});
+    }
+
+    _createConfirm() {
+        const box = new Gtk.Box({
+            orientation: Gtk.Orientation.VERTICAL,
+            spacing: 6,
+            halign: Gtk.Align.CENTER,
+            css_classes: ['confirm'],
+        });
+        this._question = new Gtk.Label({css_classes: ['title-4']});
+        box.append(this._question);
+        box.append(new Gtk.Label({
+            label: _('Files stay where they are, and notes stay in Satchel.'),
+            css_classes: ['dim-label'],
+        }));
+
+        const cancelButton = new Gtk.Button({label: _('Cancel'), css_classes: ['pill']});
+        cancelButton.connect('clicked', () => this._endQuestion());
+        this._confirmButton = new Gtk.Button({
+            label: _('Clear'),
+            css_classes: ['pill', 'destructive-action'],
+        });
+        this._confirmButton.connect('clicked', () => {
+            this._endQuestion();
+            this._items.remove(this._items.uris);
+        });
+        const buttons = new Gtk.Box({
+            spacing: 12,
+            margin_top: 10,
+            halign: Gtk.Align.CENTER,
+            homogeneous: true,
+        });
+        buttons.append(cancelButton);
+        buttons.append(this._confirmButton);
+        box.append(buttons);
+        return box;
+    }
+
+    get _isAsking() {
+        return this._pages.visible_child === this._confirmBox;
+    }
+
+    // Selected items go at once, everything only after a question.
+    _clear() {
+        const selected = this._grid.get_selected_children();
+        if (selected.length > 0)
+            this._remove(selected);
+        else
+            this._clearAll();
+    }
+
+    _clearAll() {
+        this._question.label = GLib.dngettext(domain,
+            'Take %d item off the shelf?', 'Take all %d items off the shelf?', this._tiles.size)
+            .replace('%d', this._tiles.size);
+        this._pages.visible_child = this._confirmBox;
+        this._confirmButton.grab_focus();
+        send('ask', {active: true});
+    }
+
+    _endQuestion() {
+        if (!this._isAsking)
+            return;
+        this._pages.visible_child = this._itemsBox;
+        send('ask', {active: false});
     }
 
     _createGrid() {
@@ -211,6 +323,7 @@ class Shelf {
             'Return|KP_Enter': () => this._open(chosen()),
             '<Control>Return|<Control>KP_Enter': () => this._paste(chosen()),
             'Delete': () => this._remove(chosen()),
+            '<Control><Shift>Delete': () => this._clearAll(),
             '<Control>c': () => this._copy(chosen()),
         });
 
@@ -243,7 +356,7 @@ class Shelf {
         });
         box.append(icon);
         box.append(new Gtk.Label({
-            label: _('Drop files, images or links here'),
+            label: _('Drop files, images, links or text here'),
             css_classes: ['heading'],
         }));
 
@@ -253,7 +366,7 @@ class Shelf {
     }
 
     _sync() {
-        const {uris} = this._items;
+        const uris = this._items.shown;
         for (const [uri, tile] of this._tiles) {
             if (!uris.includes(uri)) {
                 this._grid.remove(tile);
@@ -261,12 +374,15 @@ class Shelf {
             }
         }
         for (const uri of uris) {
-            if (this._tiles.has(uri))
+            if (this._tiles.has(uri)) {
+                this._updateNote(this._tiles.get(uri));
                 continue;
+            }
             const tile = new Tile({
                 uri,
                 _,
-                onClick: () => this._toggleSelected(tile),
+                onPress: () => send('press'),
+                onClick: () => this._select(tile),
                 onOpen: () => this._open([tile]),
                 onRemove: () => this._remove([tile]),
             });
@@ -281,6 +397,7 @@ class Shelf {
             });
             if (this._window.visible)
                 tile.add_css_class('new');
+            tile.note = this._items.getNote(uri);
             this._tiles.set(uri, tile);
             this._grid.append(tile);
             tile.refresh();
@@ -291,9 +408,19 @@ class Shelf {
         this._grid.max_children_per_line = columns;
         this._grid.min_children_per_line = columns;
         this._syncHeader();
-        this._itemsBox.visible = count > 0;
+        this._pages.visible = count > 0;
+        if (count === 0)
+            this._endQuestion();
         setCssClass(this._content, 'filled', count > 0);
         send('count', {count});
+    }
+
+    _updateNote(tile) {
+        const note = this._items.getNote(tile.uri);
+        if (note === tile.note)
+            return;
+        tile.note = note;
+        tile.refresh();
     }
 
     _syncHeader() {
@@ -321,6 +448,33 @@ class Shelf {
             this._grid.select_child(tile);
     }
 
+    // As in a file manager: a click selects one item, Ctrl adds or takes away one, and
+    // Shift selects all from the last one.
+    _select(tile) {
+        const {shift, ctrl} = this._modifiers;
+        const from = this._anchor?.get_index() ?? -1;
+        if (shift && from >= 0) {
+            this._selectRange(from, tile.get_index(), ctrl);
+            return;
+        }
+        this._anchor = tile;
+        if (ctrl) {
+            this._toggleSelected(tile);
+            return;
+        }
+        const wasOnlyOne = tile.is_selected() && this._grid.get_selected_children().length === 1;
+        this._grid.unselect_all();
+        if (!wasOnlyOne)
+            this._grid.select_child(tile);
+    }
+
+    _selectRange(from, to, keepsOthers) {
+        if (!keepsOthers)
+            this._grid.unselect_all();
+        for (let index = Math.min(from, to); index <= Math.max(from, to); index++)
+            this._grid.select_child(this._grid.get_child_at_index(index));
+    }
+
     _selectedOr(tile) {
         const selected = this._grid.get_selected_children();
         return selected.length > 0 ? selected : [tile];
@@ -334,6 +488,10 @@ class Shelf {
     _open(tiles) {
         const context = this._window.get_display().get_app_launch_context();
         for (const {uri} of tiles) {
+            if (getNoteId(uri)) {
+                send('open-note', {id: getNoteId(uri)});
+                continue;
+            }
             Gio.AppInfo.launch_default_for_uri_async(uri, context, null, (_source, result) => {
                 try {
                     Gio.AppInfo.launch_default_for_uri_finish(result);
@@ -354,16 +512,16 @@ class Shelf {
     }
 
     _copy(tiles) {
-        const uris = existingUris(tiles);
-        if (uris.length === 0)
+        const existing = withoutMissing(tiles);
+        if (existing.length === 0)
             return;
-        this._clipboard.set_content(createProvider(uris));
+        this._clipboard.set_content(createProvider(existing));
         this._notify(_('Copied'));
     }
 
     // Left to the Shell, as a window without the focus can't use the clipboard.
     _paste(tiles) {
-        const uris = existingUris(tiles);
+        const uris = withoutMissing(tiles).map(({uri}) => uri);
         if (uris.length > 0)
             send('paste', {uris});
     }
@@ -371,12 +529,12 @@ class Shelf {
     async _add(source) {
         let added = false;
         try {
-            added = await addFrom(source, this._items);
+            added = await addFrom(source, this._items, text => send('note', {text}));
         } catch (e) {
             printerr(`Satchel: the shelf could not read the item: ${e.message}`);
         }
         if (!added)
-            this._notify(_('Only files, images and links can be kept'));
+            this._notify(_('This can’t be kept here'));
         else if (this._window.is_active && !this._grid.get_focus_child())
             this._focusTile(this._tiles.size - 1);
         return added;
@@ -392,12 +550,12 @@ class Shelf {
         let count = 0;
         const source = new Gtk.DragSource({actions: Gdk.DragAction.COPY});
         source.connect('prepare', (_source, x, y) => {
-            const uris = existingUris(getTiles());
-            if (uris.length === 0)
+            const tiles = withoutMissing(getTiles());
+            if (tiles.length === 0)
                 return null;
-            count = uris.length;
+            count = tiles.length;
             source.set_icon(new Gtk.WidgetPaintable({widget}).get_current_image(), x, y);
-            return createProvider(uris);
+            return createProvider(tiles);
         });
         source.connect('drag-begin', (_source, drag) => {
             send('drag', {active: true});
@@ -449,10 +607,22 @@ async function readCommands(shelf, loop) {
         const [line] = await input.read_line_async(GLib.PRIORITY_DEFAULT, null);
         if (line === null)
             break;
-        const {cmd, active, color, dark} = JSON.parse(line);
+        const {cmd, active, ...details} = JSON.parse(line);
         switch (cmd) {
         case 'show':
-            shelf.show(color, dark);
+            shelf.show(details.color, details.dark);
+            break;
+        case 'look':
+            shelf.setLook(details.color, details.dark);
+            break;
+        case 'notes':
+            shelf.setNotes(details.notes);
+            break;
+        case 'add':
+            await shelf.put(details.uris, details.images);
+            break;
+        case 'modifiers':
+            shelf.setModifiers(details.shift, details.ctrl);
             break;
         case 'hide':
             shelf.hide();

@@ -10,12 +10,13 @@ const MAX_EDITABLE = 20000;
 
 // What can be done with the selected item, for the actions list, keys and buttons.
 export class Commands {
-    constructor({store, list, searchBox, footer, onStack, popup}) {
+    constructor({store, list, searchBox, footer, onStack, onShelf, popup}) {
         this._store = store;
         this._list = list;
         this._searchBox = searchBox;
         this._footer = footer;
         this._onStack = onStack;
+        this._onShelf = onShelf;
         this._popup = popup;
     }
 
@@ -35,6 +36,10 @@ export class Commands {
                 clips.forEach(clip => this._onStack(clip));
                 this._list.clearMarks();
                 this._footer.setMessage(_('Added to the paste stack'));
+            },
+            putOnShelf: () => {
+                this._list.clearMarks();
+                this._putOnShelf(clips);
             },
             remove: () => this.remove(),
         });
@@ -60,9 +65,11 @@ export class Commands {
                 this._onStack(clip);
                 this._footer.setMessage(_('Added to the paste stack'));
             }),
+            putOnShelf: when(clip, () => this._putOnShelf([clip])),
             moveUp: when(this._findNeighbour(-1), () => this.reorder(-1)),
             moveDown: when(this._findNeighbour(1), () => this.reorder(1)),
             remove: when(clip, () => this.remove()),
+            clearHistory: when(clip, () => this.clearHistory()),
         });
     }
 
@@ -119,6 +126,27 @@ export class Commands {
         this._footer.setMessage(clips.length === 1
             ? _('Removed')
             : ngettext('Removed %d clip', 'Removed %d clips', clips.length).format(clips.length));
+    }
+
+    _putOnShelf(clips) {
+        this._onShelf(clips);
+        this._footer.setMessage(_('Put on the shelf'));
+    }
+
+    clearHistory() {
+        const count = this._store.clips.filter(({pinned}) => !pinned).length;
+        if (count === 0)
+            return;
+        this._popup.confirm({
+            title: ngettext('Delete %d clip?', 'Delete all %d clips?', count).format(count),
+            details: _('Pinned clips, notes and Quill stay. Ctrl+Z undoes it for 5 minutes.'),
+            label: _('Clear'),
+            run: () => {
+                this._store.clearUnpinned();
+                this._list.clearMarks();
+                this._footer.setMessage(_('History cleared'));
+            },
+        });
     }
 
     undo() {
@@ -201,6 +229,12 @@ function listCommands(clip, run) {
         key: ' ',
         run: run.addToStack,
     }, {
+        label: _('Put on the shelf'),
+        icon: 'folder-symbolic',
+        shortcut: _('Ctrl+D'),
+        key: 'd',
+        run: run.putOnShelf,
+    }, {
         label: _('Move up'),
         icon: 'go-up-symbolic',
         shortcut: _('Alt+Up'),
@@ -215,5 +249,10 @@ function listCommands(clip, run) {
         icon: 'user-trash-symbolic',
         shortcut: _('Delete'),
         run: run.remove,
+    }, {
+        label: _('Clear history…'),
+        icon: 'edit-clear-all-symbolic',
+        shortcut: _('Ctrl+Shift+Delete'),
+        run: run.clearHistory,
     }].filter(command => command.run);
 }
