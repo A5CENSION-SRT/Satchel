@@ -17,6 +17,22 @@ const ALT_KEYS = [Clutter.KEY_Alt_L, Clutter.KEY_Alt_R, Clutter.KEY_Meta_L];
 const KEYCODE_1 = 10;
 const KEYCODE_0 = 19;
 
+// The letters of a US keyboard, by row, with the code of the first key.
+const LATIN_KEYS = [[24, 'qwertyuiop'], [38, 'asdfghjkl'], [52, 'zxcvbnm']];
+
+// What a key types, in lower case. For a layout with other letters, such as the
+// Russian one, it is what the key would type on a US keyboard, as in other apps.
+function getChar(event) {
+    // Unlike the symbol, the same with Caps Lock on.
+    const char = String.fromCodePoint(
+        Clutter.keysym_to_unicode(event.get_key_symbol())).toLowerCase();
+    if (/[\0-\x7f]/.test(char))
+        return char;
+    const code = event.get_key_code();
+    const [first, letters] = LATIN_KEYS.findLast(([start]) => code >= start) ?? [0, ''];
+    return letters[code - first] ?? char;
+}
+
 export function isAlt(event) {
     return ALT_KEYS.includes(event.get_key_symbol());
 }
@@ -36,8 +52,7 @@ export function handleKeyPress(event, mode, actions) {
     const state = event.get_state();
     const run = findAction({
         symbol,
-        // Unlike the symbol, the same with Caps Lock on.
-        char: String.fromCodePoint(Clutter.keysym_to_unicode(symbol)).toLowerCase(),
+        char: getChar(event),
         code: event.get_key_code(),
         ctrl: (state & Clutter.ModifierType.CONTROL_MASK) !== 0,
         alt: (state & Clutter.ModifierType.MOD1_MASK) !== 0,

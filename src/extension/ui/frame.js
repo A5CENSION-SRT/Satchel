@@ -6,6 +6,7 @@ import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
+import {getIBusManager} from 'resource:///org/gnome/shell/misc/ibusManager.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {SOFTLY} from './motion.js';
@@ -27,6 +28,12 @@ function getScale() {
 
 // The content is laid out once, at the size it is going to have. Only the panel
 // around it grows or shrinks, and cuts off what is outside.
+// The words that an input method offers, and the on-screen keyboard.
+function getTypingHelpers() {
+    return [getIBusManager()._candidatePopup, Main.layoutManager.keyboardBox]
+        .filter(actor => actor);
+}
+
 function createPanel(content) {
     const clip = new St.Widget({
         layout_manager: new Clutter.FixedLayout(),
@@ -142,6 +149,9 @@ export class Frame {
     open() {
         Shell.util_set_hidden_from_pick(this.actor, false);
         Main.uiGroup.set_child_above_sibling(this.actor, null);
+        // What helps with typing stays above the popup.
+        for (const helper of getTypingHelpers())
+            Main.uiGroup.set_child_above_sibling(helper, null);
         if (!this._grab)
             this._grab = Main.pushModal(this.actor, {actionMode: Shell.ActionMode.POPUP});
         // If it was still closing, it turns around from where it is.
@@ -323,6 +333,10 @@ export class Frame {
     }
 
     _onCapturedEvent(event) {
+        // The keys of the on-screen keyboard are outside of our grab.
+        if (Main.keyboard.maybeHandleEvent(event))
+            return Clutter.EVENT_STOP;
+
         const type = event.type();
         if (type === Clutter.EventType.SCROLL &&
             (event.get_state() & Clutter.ModifierType.CONTROL_MASK) !== 0) {
@@ -330,9 +344,13 @@ export class Frame {
             return Clutter.EVENT_STOP;
         }
 
+        const target = global.stage.get_event_actor(event);
+        if (getTypingHelpers().some(helper => helper.contains(target))) {
+            target.event(event, false);
+            return Clutter.EVENT_STOP;
+        }
         const isPress = type === Clutter.EventType.BUTTON_PRESS ||
             type === Clutter.EventType.TOUCH_BEGIN;
-        const target = global.stage.get_event_actor(event);
         if (isPress && (target === this.actor || !this.actor.contains(target))) {
             this.close();
             return Clutter.EVENT_STOP;

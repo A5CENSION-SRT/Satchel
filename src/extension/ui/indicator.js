@@ -10,10 +10,6 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-const SATCHEL_ICON = new Gio.FileIcon({
-    file: Gio.File.new_for_uri(import.meta.url).get_parent().get_child('satchel-symbolic.svg'),
-});
-
 export const Indicator = GObject.registerClass(
 class SatchelIndicator extends PanelMenu.Button {
     _init({settings, stack, onOpen, onCopyScreenText, onToggleShelf, openPrefs}) {
@@ -22,6 +18,8 @@ class SatchelIndicator extends PanelMenu.Button {
         this._settings = settings;
         this._stack = stack;
 
+        const folder = Gio.File.new_for_uri(import.meta.url).get_parent();
+        this._satchelIcon = new Gio.FileIcon({file: folder.get_child('satchel-symbolic.svg')});
         const box = new St.BoxLayout();
         this._icon = new St.Icon({style_class: 'system-status-icon'});
         this._countLabel = new St.Label({y_align: Clutter.ActorAlign.CENTER});
@@ -74,7 +72,7 @@ class SatchelIndicator extends PanelMenu.Button {
 
     _syncIcon() {
         this._icon.gicon = this._settings.get_boolean('private-mode')
-            ? new Gio.ThemedIcon({name: 'view-conceal-symbolic'}) : SATCHEL_ICON;
+            ? new Gio.ThemedIcon({name: 'view-conceal-symbolic'}) : this._satchelIcon;
     }
 
     _syncStack() {

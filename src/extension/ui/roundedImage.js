@@ -33,6 +33,11 @@ function createPipeline(texture) {
     return pipeline;
 }
 
+// To be called when no more images are drawn.
+export function releaseShader() {
+    template = null;
+}
+
 // Draws a loaded image with round corners, which styles can't do for the content
 // of an actor. It fills the actor, and leaves out what is too wide or too high.
 export const RoundedImage = GObject.registerClass({

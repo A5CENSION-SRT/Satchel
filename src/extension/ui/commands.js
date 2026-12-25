@@ -31,7 +31,8 @@ export class Commands {
         const when = (condition, callback) => condition ? callback : null;
         return listCommands(clip, {
             copy: () => this._popup.paste(item, {copyOnly: true}),
-            pastePlain: when(clip?.text, () => this._popup.paste(item, {plain: true})),
+            // Other clips have no formatting that could be left out.
+            pastePlain: when(clip?.kind === 'files', () => this._popup.paste(item, {plain: true})),
             showQr: when(clip?.text && clip.kind !== 'files', () => this._popup.openQr(item)),
             togglePin: when(clip, () => this._store.setPinned(clip.id, !clip.pinned)),
             rename: when(clip, () => this._popup.openName(item)),

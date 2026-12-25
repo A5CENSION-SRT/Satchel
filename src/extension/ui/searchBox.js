@@ -11,10 +11,6 @@ import {createFieldName} from './labels.js';
 
 const FILTER_WORDS = new RegExp(`^(\\s*(${FILTERS.map(({id}) => id).join('|')}):(?!//))*\\s*`, 'i');
 
-const FILTER_ICON = new Gio.FileIcon({
-    file: Gio.File.new_for_uri(import.meta.url).get_parent().get_child('filter-symbolic.svg'),
-});
-
 // The entry at the top of the popup with the filter button beside it. It takes
 // the search, and the name of a Quill entry in the modes 'tag' and 'form'.
 export class SearchBox {
@@ -37,7 +33,9 @@ export class SearchBox {
             style_class: 'satchel-button satchel-icon-button',
             accessible_name: _('Filter'),
             y_align: Clutter.ActorAlign.CENTER,
-            child: new St.Icon({gicon: FILTER_ICON}),
+            child: new St.Icon({gicon: new Gio.FileIcon({
+                file: Gio.File.new_for_uri(import.meta.url).get_parent().get_child('filter-symbolic.svg'),
+            })}),
         });
         this._filterButton.connect('clicked', onFilter);
 

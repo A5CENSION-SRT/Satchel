@@ -19,6 +19,7 @@ import {QrView} from './qrView.js';
 import {QuillForm} from './quillForm.js';
 import {ResultList} from './resultList.js';
 import {findResults} from './results.js';
+import {releaseShader} from './roundedImage.js';
 import {SearchBox} from './searchBox.js';
 import {TabBar} from './tabBar.js';
 import {WarmUp} from './warmUp.js';
@@ -56,7 +57,11 @@ export class Popup {
         this._keyActions = this._createKeyActions();
         this._buildUi();
         this._applySettings();
-        settings.connectObject('changed', () => this._onSettingsChanged(), this);
+        settings.connectObject('changed', (_settings, key) => {
+            // This one changes with every emoji that is chosen.
+            if (key !== 'emoji-usage')
+                this._onSettingsChanged();
+        }, this);
         this._storeId = store.connect(() => this._onStoreChanged());
     }
 
@@ -217,6 +222,7 @@ export class Popup {
         this._clear();
         this._frame.destroy();
         this._frame = null;
+        releaseShader();
     }
 
     // Runs when the popup is out of sight, so that it keeps nothing in memory.
