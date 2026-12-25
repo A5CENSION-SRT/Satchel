@@ -71,7 +71,7 @@
 - **Optional tools stay optional:** without Tesseract, only copying text from the screen is unavailable.
 - **Every action works from the keyboard and with the mouse**, in the popup, the top bar menu and the shelf.
 - **Settings cover each feature:** shortcuts, history size, clip size, private mode, Quill entries, shelf behaviour and screen text language.
-- **Fast:** the popup opens in under 50 ms.
+- **Fast:** the popup opens in about 50 ms or less.
 - **Light:** no polling and no timers while idle, so idle CPU use is about zero. Work happens only on a copy, a key press or a drag. The shelf helper does not run until it is needed.
 - **Settings live in GNOME's Extensions app**, through the extension's own preferences window.
 
@@ -148,7 +148,7 @@ Checked in the real Shell with real key presses and pointer events, not by calli
 - [x] Every setting takes effect at once
 - [x] Works with the shelf helper broken and with Tesseract missing
 - [x] Turning Satchel off and on ten times leaves nothing behind and logs nothing
-- [x] Popup opens in under 50 ms; idle CPU use about zero
+- [x] Popup opens in about 25 to 60 ms, 70 ms with 1000 clips; idle CPU use about zero
 - [ ] A week of daily use on a real desktop, with other extensions and the screen lock
 
 ## Publishing
