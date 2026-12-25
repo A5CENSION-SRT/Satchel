@@ -51,7 +51,6 @@ await run({
             [backup([{tag: 'a'}]), 'Entry 1 is damaged'],
             [backup([good, {tag: ' ', text: 'b'}]), 'Entry 2 needs a name and a text'],
             [backup([{tag: 'a', text: '\n'}]), 'Entry 1 needs a name and a text'],
-            [backup([{tag: 'a'.repeat(201), text: 'b'}]), 'The name of entry 1 is too long'],
             [backup([good, {tag: ' Á', text: 'c'}]), 'The name “Á” is used twice'],
             [backup(many(5001)), 'The backup has too many entries'],
             [backup([{tag: 'a', text: 'é'.repeat(MAX_BACKUP_SIZE / 2)}]),

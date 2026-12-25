@@ -4,31 +4,18 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-import {parseColor} from './actions.js';
-import {parsePhone} from './phone.js';
+import {ClipFiles, decode, encode} from './clipFiles.js';
+import {chunkHashes, copiedPaths, detectKind, hashText, joinHashes} from './content.js';
 import {foldName} from './search.js';
 
 Gio._promisify(GdkPixbuf.Pixbuf, 'get_file_info_async', 'get_file_info_finish');
-Gio._promisify(Gio.File.prototype, 'delete_async');
-Gio._promisify(Gio.File.prototype, 'enumerate_children_async');
-Gio._promisify(Gio.File.prototype, 'load_bytes_async');
-Gio._promisify(Gio.File.prototype, 'load_contents_async');
-Gio._promisify(Gio.File.prototype, 'make_directory_async');
-Gio._promisify(Gio.File.prototype, 'move_async', 'move_finish');
-Gio._promisify(Gio.File.prototype, 'replace_contents_bytes_async', 'replace_contents_finish');
-Gio._promisify(Gio.File.prototype, 'set_attributes_async', 'set_attributes_finish');
-Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async');
 
 const PRIORITY = GLib.PRIORITY_DEFAULT;
 const SAVE_DELAY = 500;
 const UNDO_TIME = 5 * 60 * 1000;
 const DAY = 24 * 60 * 60 * 1000;
-const HASH_CHUNK = 1024 * 1024;
-const MAX_CONTACT_LENGTH = 320;
-const KINDS = ['text', 'link', 'email', 'phone', 'color', 'image', 'files'];
-const EMAIL = /^[^\s@<>()[\]\\,;:"?&#%/]+@([\p{L}\d-]+\.)+\p{L}{2,}$/u;
-const COPIED_FILES = 'x-special/gnome-copied-files';
-const URI_LIST = 'text/uri-list';
+// The index is written after every change, so longer texts have their own file.
+const MAX_INDEX_TEXT = 16 * 1024;
 
 // All disk work runs one task at a time. The queue is shared by all stores: when
 // the extension is turned off and on again, the new store must not read the
@@ -41,34 +28,13 @@ function enqueue(task) {
     return result;
 }
 
-export function detectKind(text, mimes) {
-    if (mimes.includes(COPIED_FILES))
-        return 'files';
-    if (mimes.includes(URI_LIST) && text.split('\n').every(line => line.startsWith('/')))
-        return 'files';
-    // Office apps offer a picture of copied text as well; the text matters more.
-    if (!text.trim() && mimes.some(mime => mime.startsWith('image/')))
-        return 'image';
-    const trimmed = text.trim();
-    if (/^https?:\/\/\S+$/i.test(trimmed))
-        return 'link';
-    // Clips can be megabytes long, so look closer only at short ones.
-    if (trimmed.length > MAX_CONTACT_LENGTH)
-        return 'text';
-    if (/^mailto:\S+$/i.test(trimmed) || EMAIL.test(trimmed))
-        return 'email';
-    if (parsePhone(trimmed))
-        return 'phone';
-    return parseColor(trimmed) ? 'color' : 'text';
-}
-
 export class Store {
     // dir is the path of the directory to keep everything in; undoTime is in ms.
     constructor({dir, historyLimit = 100, undoTime = UNDO_TIME}) {
         this.clips = [];
-        this._dir = Gio.File.new_for_path(dir);
-        this._index = this._dir.get_child('clips.json');
-        this._blobs = this._dir.get_child('blobs');
+        // Whether load() found an index that it could not read.
+        this.isDamaged = false;
+        this._files = new ClipFiles(dir);
         this._historyLimit = historyLimit;
         this._maxAge = Infinity;
         this._undoTime = undoTime;
@@ -81,41 +47,54 @@ export class Store {
         this._dirty = false;
         this._saveId = 0;
         this._tidyId = 0;
+        this._pauseId = 0;
         this._destroyed = false;
     }
 
+    // Removed clips are saved with the others, so that undo() still works after
+    // the screen was locked, which turns extensions off.
     destroy() {
         this._destroyed = true;
         this._callbacks.clear();
-        this._forgetRemovals(this._removals);
         this._setTidyTimer(Infinity);
+        if (this._pauseId) {
+            GLib.Source.remove(this._pauseId);
+            this._pauseId = 0;
+            this._resume();
+        }
         this.flush().catch(logSaveError);
     }
 
     load() {
         return enqueue(async () => {
-            await makePrivateDirectory(this._dir);
-            await makePrivateDirectory(this._blobs);
-
-            const entries = await this._readIndex();
-            const {blobs, broken} = await this._listFiles();
-            this.clips = validClips(entries, blobs);
-            this._loaded = true;
-
-            // A broken index may still be repaired by hand, so keep its blobs.
-            if (!broken) {
-                const used = this._usedBlobs();
-                for (const blob of blobs) {
-                    if (!used.has(blob))
-                        await this._deleteBlob(blob);
+            const {index, blobs, isDamaged} = await this._files.open();
+            this.isDamaged = isDamaged;
+            this.clips = await this._readClips(index?.clips ?? [], blobs);
+            for (const {clips, order, deadline} of index?.removals ?? []) {
+                // The clock may have been changed since.
+                if (deadline > Date.now() && deadline <= Date.now() + this._undoTime) {
+                    this._removals.push(
+                        {clips: await this._readClips(clips, blobs), order, deadline});
                 }
             }
+            this._loaded = true;
+            await this._files.deleteUnused(blobs, this._usedBlobs());
 
             if (this._tidy())
                 this._changed();
             else
                 this._notify();
         });
+    }
+
+    async _readClips(entries, blobs) {
+        const complete = [];
+        for (const entry of entries) {
+            if (blobs.has(entry?.textBlob))
+                entry.text = decode(await this._files.readBlob(entry.textBlob));
+            complete.push(entry);
+        }
+        return validClips(complete, blobs);
     }
 
     get(id) {
@@ -137,8 +116,8 @@ export class Store {
                 return null;
 
             const hash = kind === 'image'
-                ? await hashBytes(formats.find(({mime}) => mime.startsWith('image/')).bytes)
-                : hashText(kind, text);
+                ? await this._hash(formats.find(({mime}) => mime.startsWith('image/')).bytes)
+                : await this._hash(encode(`${kind}\n${text}`));
 
             let clip = this._findEqual(hash);
             if (!clip || (!clip.pinned && kind !== 'image')) {
@@ -169,8 +148,10 @@ export class Store {
             let clip = this.quillNamed(tag);
             if (clip?.kind === 'image')
                 throw new Error('A picture already has this name');
-            if (clip)
+            if (clip) {
+                this._remember(clip);
                 this.setText(clip.id, text);
+            }
             // One value may have several names, each with its own clip.
             clip ??= this._findOrAddText(text, other => !other.tag);
             this.setTag(clip.id, tag.trim());
@@ -211,17 +192,22 @@ export class Store {
         if (!this.canUndo)
             return [];
         const {clips, order} = this._removals.pop();
+        // One that was only changed is still there.
+        const ids = clips.map(({id}) => id);
+        this._discard(this.clips.filter(({id}) => ids.includes(id)));
         // Backwards, so that the clip that came after each one is already there.
         for (const clip of clips.toReversed())
             this._bringBack(clip, order);
         this._changed();
-        return clips.map(({id}) => id).filter(id => this.get(id));
+        return ids.filter(id => this.get(id));
     }
 
     setPinned(id, pinned) {
         const clip = this.get(id);
         if (!clip || clip.pinned === pinned)
             return;
+        if (clip.tag || clip.note)
+            this._remember(clip);
         clip.pinned = pinned;
         if (!pinned) {
             // Only pinned clips have a tag or are notes.
@@ -251,6 +237,7 @@ export class Store {
         // The other formats still hold the old text.
         this._release(clip);
         clip.formats = [];
+        clip.textBlob = '';
         clip.text = text;
         clip.kind = detectKind(text, []);
         clip.hash = hashText(clip.kind, text);
@@ -302,8 +289,7 @@ export class Store {
         if (!clip)
             return [];
         const reads = await Promise.allSettled(clip.formats.map(async ({mime, blob}) => {
-            const [bytes] = await this._blobs.get_child(blob).load_bytes_async(null);
-            return {mime, bytes};
+            return {mime, bytes: await this._files.readBlob(blob)};
         }));
         // One missing file must not stop the other formats from being pasted.
         const formats = reads.filter(({status}) => status === 'fulfilled')
@@ -311,7 +297,7 @@ export class Store {
         if (clip.text) {
             formats.unshift({
                 mime: 'text/plain;charset=utf-8',
-                bytes: encodeText(clip.text),
+                bytes: encode(clip.text),
             });
         }
         return formats;
@@ -319,7 +305,7 @@ export class Store {
 
     blobPath(id, mimePrefix) {
         const format = this.get(id)?.formats.find(({mime}) => mime.startsWith(mimePrefix));
-        return format ? this._blobs.get_child(format.blob).get_path() : null;
+        return format ? this._files.blobPath(format.blob) : null;
     }
 
     connect(callback) {
@@ -374,20 +360,29 @@ export class Store {
         this.clips.splice(firstUnpinned < 0 ? this.clips.length : firstUnpinned, 0, clip);
     }
 
+    // Lets undo() bring a clip back as it is now, before it loses its name or text.
+    _remember(clip) {
+        this._removals.push({
+            clips: [{...clip}],
+            order: this.clips.map(({id}) => id),
+            deadline: Date.now() + this._undoTime,
+        });
+    }
+
     // The files stay until the removal can't be undone any more.
     _removeUndoably(clips) {
         if (clips.length === 0)
             return;
         this._removals.push({
             clips,
-            order: this.clips,
+            order: this.clips.map(({id}) => id),
             deadline: Date.now() + this._undoTime,
         });
         this.clips = this.clips.filter(clip => !clips.includes(clip));
         this._changed();
     }
 
-    // order is the list of clips from before the removal.
+    // order has the ids of all clips from before the removal.
     _bringBack(clip, order) {
         // Names are unique. Without its name, the clip is still pinned.
         if (clip.tag && this.quillNamed(clip.tag))
@@ -401,8 +396,8 @@ export class Store {
         }
         this._discard(equals.filter(({pinned}) => !pinned));
 
-        const next = order.slice(order.indexOf(clip) + 1).find(
-            other => other.pinned === clip.pinned && this.clips.includes(other));
+        const next = order.slice(order.indexOf(clip.id) + 1).map(id => this.get(id))
+            .find(other => other?.pinned === clip.pinned);
         const groupEnd = clip.pinned
             ? this.clips.filter(({pinned}) => pinned).length : this.clips.length;
         this.clips.splice(next ? this.clips.indexOf(next) : groupEnd, 0, clip);
@@ -425,8 +420,7 @@ export class Store {
 
     // Blobs are deleted after the next save, when the index no longer names them.
     _release(clip) {
-        for (const {blob} of clip.formats)
-            this._unusedBlobs.add(blob);
+        blobsOf(clip).forEach(blob => this._unusedBlobs.add(blob));
     }
 
     // Drops all that is too old or too much, and sets the timer for what is next to
@@ -490,7 +484,13 @@ export class Store {
         this._dirty = false;
         const unused = [...this._unusedBlobs];
         try {
-            await writePrivateFile(this._index, encodeText(JSON.stringify(this.clips)));
+            await this._writeLongTexts();
+            await this._files.writeIndex({
+                version: 1,
+                clips: this.clips.map(toEntry),
+                removals: this._removals.map(
+                    removal => ({...removal, clips: removal.clips.map(toEntry)})),
+            });
         } catch (e) {
             this._dirty = true;
             throw e;
@@ -500,64 +500,40 @@ export class Store {
         for (const blob of unused) {
             this._unusedBlobs.delete(blob);
             if (!used.has(blob))
-                await this._deleteBlob(blob);
+                await this._files.deleteBlob(blob);
         }
     }
 
-    async _readIndex() {
-        let contents;
-        try {
-            [contents] = await this._index.load_contents_async(null);
-        } catch (e) {
-            if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
-                return [];
-            throw e;
-        }
-
-        try {
-            const entries = JSON.parse(new TextDecoder().decode(contents));
-            if (Array.isArray(entries))
-                return entries;
-        } catch {
-            // Handled like any other content that is not a list.
-        }
-        await this._setAsideIndex();
-        return [];
-    }
-
-    async _setAsideIndex() {
-        for (let n = 0; ; n++) {
-            const target = this._dir.get_child(`clips.json.broken${n ? `.${n}` : ''}`);
-            try {
-                await this._index.move_async(target, Gio.FileCopyFlags.NONE, PRIORITY, null, null);
-                return;
-            } catch (e) {
-                if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
-                    throw e;
-            }
+    async _writeLongTexts() {
+        for (const clip of this._allClips()) {
+            const {text} = clip;
+            if (text.length <= MAX_INDEX_TEXT || clip.textBlob)
+                continue;
+            const blob = await this._files.writeBlob(encode(text));
+            // The text can have been changed while the file was written.
+            if (clip.text === text)
+                clip.textBlob = blob;
+            else
+                this._unusedBlobs.add(blob);
         }
     }
 
-    async _listFiles() {
-        const names = await listNames(this._dir);
-        return {
-            blobs: new Set(await listNames(this._blobs)),
-            broken: names.some(name => name.startsWith('clips.json.broken')),
-        };
+    // Also those that undo() can bring back.
+    _allClips() {
+        return [...this.clips, ...this._removals.flatMap(({clips}) => clips)];
     }
 
     _usedBlobs() {
-        return new Set(this.clips.flatMap(clip => clip.formats.map(({blob}) => blob)));
+        return new Set(this._allClips().flatMap(blobsOf));
     }
 
     async _writeBlobs(formats) {
         const stored = [];
         for (const {mime, bytes} of formats) {
-            // Plain text is kept in the index.
+            // Plain text is kept as the text of the clip.
             if (mime.startsWith('text/plain') || mime === 'UTF8_STRING')
                 continue;
-            const blob = GLib.uuid_string_random();
-            await writePrivateFile(this._blobs.get_child(blob), bytes);
+            const blob = await this._files.writeBlob(bytes);
             stored.push({mime, blob, size: bytes.get_size()});
         }
         return stored;
@@ -567,7 +543,7 @@ export class Store {
         const {blob} = formats.find(({mime}) => mime.startsWith('image/'));
         try {
             const [format, width, height] = await GdkPixbuf.Pixbuf.get_file_info_async(
-                this._blobs.get_child(blob).get_path(), null);
+                this._files.blobPath(blob), null);
             return format ? {width, height} : {};
         } catch {
             // The size is only shown to the user, so a clip is fine without it.
@@ -575,13 +551,30 @@ export class Store {
         }
     }
 
-    async _deleteBlob(blob) {
-        try {
-            await this._blobs.get_child(blob).delete_async(PRIORITY, null);
-        } catch (e) {
-            // A leftover file does no harm; the next load tries again.
-            console.warn(`Satchel: could not delete a stored clip: ${e.message}`);
+    // Like hashText(), but lets the Shell draw in between: 16 MiB in one go would
+    // freeze it for about 70 ms.
+    async _hash(bytes) {
+        const hashes = [];
+        for (const hash of chunkHashes(bytes)) {
+            hashes.push(hash);
+            await this._pause();
         }
+        return joinHashes(hashes);
+    }
+
+    _pause() {
+        return new Promise(resolve => {
+            if (this._destroyed) {
+                resolve();
+                return;
+            }
+            this._resume = resolve;
+            this._pauseId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                this._pauseId = 0;
+                resolve();
+                return GLib.SOURCE_REMOVE;
+            });
+        });
     }
 }
 
@@ -591,6 +584,7 @@ function newClip(kind, text, hash) {
         id: GLib.uuid_string_random(),
         kind,
         text,
+        textBlob: '',
         formats: [],
         hash,
         pinned: false,
@@ -610,7 +604,7 @@ function validClips(entries, blobs) {
     const clips = [];
     for (const entry of entries) {
         if (typeof entry?.id !== 'string' || ids.has(entry.id) ||
-            !KINDS.includes(entry.kind) || typeof entry.text !== 'string' ||
+            typeof entry.text !== 'string' ||
             typeof entry.hash !== 'string' || !Array.isArray(entry.formats))
             continue;
 
@@ -623,7 +617,7 @@ function validClips(entries, blobs) {
         const {text} = entry;
         let {kind, hash} = entry;
         if (kind !== 'image' && kind !== 'files') {
-            // An older version may have known fewer kinds.
+            // An older or newer version may know other kinds.
             kind = detectKind(text, formats.map(({mime}) => mime));
             if (kind !== entry.kind)
                 hash = hashText(kind, text);
@@ -635,6 +629,7 @@ function validClips(entries, blobs) {
             id: entry.id,
             kind,
             text,
+            textBlob: blobs.has(entry.textBlob) ? entry.textBlob : '',
             formats: formats.map(({mime, blob, size}) => ({mime, blob, size: Number(size) || 0})),
             hash,
             pinned: entry.pinned === true || tag !== '' || note,
@@ -650,74 +645,13 @@ function validClips(entries, blobs) {
     return [...clips.filter(clip => clip.pinned), ...clips.filter(clip => !clip.pinned)];
 }
 
-// One path per copied file, or a URI for a file that has no local path.
-function copiedPaths(formats) {
-    const files = formats.find(({mime}) => mime === COPIED_FILES);
-    const list = files ?? formats.find(({mime}) => mime === URI_LIST);
-    if (!list)
-        return [];
-    const uris = new TextDecoder().decode(list.bytes.toArray()).split(/\r?\n/)
-        .filter(line => /^[a-z][a-z0-9+.-]*:\/\//i.test(line));
-    // Browsers use the same format for web links.
-    if (!files && !uris.every(uri => uri.startsWith('file://')))
-        return [];
-    return uris.map(uri => Gio.File.new_for_uri(uri).get_path() ?? uri);
+// The form in which a clip is written to the index.
+function toEntry(clip) {
+    return clip.textBlob ? {...clip, text: ''} : clip;
 }
 
-function encodeText(text) {
-    return new GLib.Bytes(new TextEncoder().encode(text));
-}
-
-function sha256(bytes) {
-    return GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
-}
-
-function hashText(kind, text) {
-    return sha256(encodeText(`${kind}\n${text}`));
-}
-
-// Hashes in chunks: 16 MiB in one go would freeze the Shell for about 70 ms.
-// The idle callbacks may still run after destroy(), because the final save waits
-// for clips that are being added.
-async function hashBytes(bytes) {
-    const hashes = [];
-    for (let offset = 0; offset < bytes.get_size(); offset += HASH_CHUNK) {
-        const length = Math.min(HASH_CHUNK, bytes.get_size() - offset);
-        hashes.push(sha256(GLib.Bytes.new_from_bytes(bytes, offset, length)));
-        await new Promise(resolve => {
-            GLib.idle_add_once(GLib.PRIORITY_DEFAULT_IDLE, resolve);
-        });
-    }
-    return sha256(encodeText(hashes.join()));
-}
-
-function writePrivateFile(file, bytes) {
-    return file.replace_contents_bytes_async(bytes, null, false,
-        Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null);
-}
-
-async function makePrivateDirectory(dir) {
-    try {
-        await dir.make_directory_async(PRIORITY, null);
-    } catch (e) {
-        if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
-            throw e;
-    }
-    const info = new Gio.FileInfo();
-    info.set_attribute_uint32('unix::mode', 0o700);
-    await dir.set_attributes_async(info, Gio.FileQueryInfoFlags.NONE, PRIORITY, null);
-}
-
-async function listNames(dir) {
-    const enumerator = await dir.enumerate_children_async('standard::name',
-        Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, PRIORITY, null);
-    const names = [];
-    for (;;) {
-        const infos = await enumerator.next_files_async(100, PRIORITY, null);
-        if (infos.length === 0)
-            return names;
-        names.push(...infos.map(info => info.get_name()));
-    }
+function blobsOf({formats, textBlob}) {
+    return [...formats.map(({blob}) => blob), ...textBlob ? [textBlob] : []];
 }
 
 function logSaveError(e) {

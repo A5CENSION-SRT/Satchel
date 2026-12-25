@@ -4,7 +4,8 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-import {Store, detectKind} from '../../src/extension/lib/store.js';
+import {detectKind} from '../../src/extension/lib/content.js';
+import {Store} from '../../src/extension/lib/store.js';
 import {equal, ok, run} from './testing.js';
 
 const root = GLib.Dir.make_tmp('satchel-store-XXXXXX');
@@ -24,6 +25,7 @@ const sleep = ms => new Promise(resolve => {
 const texts = store => store.clips.map(clip => clip.text);
 const decode = data => new TextDecoder().decode(data.toArray());
 const write = (path, content) => GLib.file_set_contents(path, content);
+const writeIndex = (dir, clips) => write(`${dir}/clips.json`, JSON.stringify({version: 1, clips}));
 const readIndex = dir => JSON.parse(new TextDecoder().decode(
     GLib.file_get_contents(`${dir}/clips.json`)[1]));
 
@@ -82,7 +84,7 @@ await run({
 
     async 'keeps everything across a restart, privately'() {
         const store = await open();
-        const dir = store._dir.get_path();
+        const dir = store._files._dir.get_path();
         await store.add(html('rich', '<b>rich</b>'));
         const picture = await store.add(image('PNG'));
         const quill = await store.addQuill('home', '12 Main Street');
@@ -119,7 +121,7 @@ await run({
         await store.add(html('a', '<i>a</i>'));
         equal([first.pinned, first.tag, first.formats.length], [true, 'letter', 0], 'pin and tag');
         await store.flush();
-        equal(blobs(store._dir.get_path()).length, 1, 'only the image is left on disk');
+        equal(blobs(store._files._dir.get_path()).length, 1, 'only the image is left on disk');
     },
 
     async 'turns copied files into paths'() {
@@ -165,7 +167,7 @@ await run({
         store.setHistoryLimit(1);
         equal(texts(store), ['p', '3'], 'lower limit');
         await store.flush();
-        equal(blobs(store._dir.get_path()).length, 2, 'blobs');
+        equal(blobs(store._files._dir.get_path()).length, 2, 'blobs');
     },
 
     async 'edits text'() {
@@ -219,8 +221,8 @@ await run({
     async 'keeps entries that already share a name'() {
         const dir = newDir();
         GLib.mkdir_with_parents(dir, 0o700);
-        write(`${dir}/clips.json`, JSON.stringify(['a', 'b'].map(text => (
-            {id: text, kind: 'text', text, formats: [], hash: text, pinned: true, tag: 'same'}))));
+        writeIndex(dir, ['a', 'b'].map(text => (
+            {id: text, kind: 'text', text, formats: [], hash: text, pinned: true, tag: 'same'})));
         const store = await open(dir);
         equal(store.clips.map(({tag, text}) => [tag, text]), [['same', 'a'], ['same', 'b']], 'both');
     },
@@ -238,18 +240,18 @@ await run({
         await store.add({...plain('a'), app: 'Browser'});
         equal([text.width, text.app], [0, 'Browser'], 'text');
         await store.flush();
-        equal((await open(store._dir.get_path())).clips, store.clips, 'after a restart');
+        equal((await open(store._files._dir.get_path())).clips, store.clips, 'after a restart');
     },
 
     async 'loads an index from before notes, apps and phone numbers'() {
         const dir = newDir();
         GLib.mkdir_with_parents(`${dir}/blobs`, 0o700);
-        write(`${dir}/clips.json`, JSON.stringify([
+        writeIndex(dir, [
             {id: '1', kind: 'text', text: '+91 98765 43210', formats: [], hash: 'old',
                 pinned: true, tag: 'phone', created: 5, used: 6},
             {id: '2', kind: 'text', text: 'plain', formats: [], hash: 'kept',
                 pinned: false, tag: '', created: 7, used: 8},
-        ]));
+        ]);
         const store = await open(dir);
         const [phone, text] = store.clips;
         equal([phone.kind, phone.tag, phone.note, phone.app, phone.width, phone.used],
@@ -274,7 +276,7 @@ await run({
         store.clearUnpinned();
         equal(texts(store), ['buy milk', 'from a copy'], 'only notes are left');
         await store.flush();
-        equal((await open(store._dir.get_path())).clips, store.clips, 'after a restart');
+        equal((await open(store._files._dir.get_path())).clips, store.clips, 'after a restart');
         store.setPinned(note.id, false);
         equal(note.note, false, 'not a note when unpinned');
     },
@@ -296,7 +298,7 @@ await run({
         store.remove(store.clips.at(-2).id);
         equal(texts(store), ['1 Office Road', 'a', 'c'], 'removed');
         await store.flush();
-        equal(readIndex(store._dir.get_path()).length, 3, 'removed from the index');
+        equal(readIndex(store._files._dir.get_path()).clips.length, 3, 'removed from the index');
         equal([store.undo(), store.undo(), store.undo()].flat().length, 3, 'three steps');
         equal(JSON.stringify(store.clips), before, 'as before');
         equal([store.canUndo, store.undo()], [false, []], 'nothing left to undo');
@@ -308,8 +310,8 @@ await run({
             'the new clip stays first');
         equal(decode((await store.readFormats(picture.id))[0].bytes), 'PNG', 'file');
         await store.flush();
-        equal(blobs(store._dir.get_path()).length, 4, 'files');
-        equal((await open(store._dir.get_path())).clips, store.clips, 'after a restart');
+        equal(blobs(store._files._dir.get_path()).length, 4, 'files');
+        equal((await open(store._files._dir.get_path())).clips, store.clips, 'after a restart');
     },
 
     async 'undoes the removal of something copied again'() {
@@ -330,12 +332,12 @@ await run({
         store.setPinned(again.id, true);
         equal([store.undo(), store.clips.length], [[], 3], 'the pinned copy stays');
         await store.flush();
-        equal(blobs(store._dir.get_path()), [again.formats[0].blob], 'files');
+        equal(blobs(store._files._dir.get_path()), [again.formats[0].blob], 'files');
     },
 
     async 'deletes removed clips for good after a time'() {
         const store = await open(undefined, {undoTime: 700});
-        const dir = store._dir.get_path();
+        const dir = store._files._dir.get_path();
         await store.add(html('a', '<b>'));
         const picture = await store.add(image('PNG'));
         let undoable = null;
@@ -352,24 +354,75 @@ await run({
             'reported, deleted, and no timer left');
     },
 
-    async 'deletes removed clips for good when it ends'() {
+    async 'can undo a removal after a restart'() {
         const store = await open();
-        const dir = store._dir.get_path();
-        await store.add(image('1'));
-        await store.add(html('2', '<b>'));
-        await store.add(html('kept', '<b>'));
-        store.remove(store.clips[1].id);
-        store.remove(store.clips[1].id);
-        await store.flush();
-        equal(blobs(dir).length, 3, 'waiting');
+        const dir = store._files._dir.get_path();
+        for (const content of ['1', '2', '3'])
+            await store.add(image(content));
+        const ids = store.clips.map(({id}) => id);
+        store.remove(ids[1]);
+        // The screen lock turns extensions off and on.
         store.destroy();
-        await store.flush();
-        equal([blobs(dir).length, store._tidyId], [1, 0], 'deleted');
+        const again = await open(dir);
+        equal([again.clips.length, again.canUndo, blobs(dir).length], [2, true, 3], 'waiting');
+        equal(again.undo(), [ids[1]], 'comes back');
+        equal(again.clips.map(({id}) => id), ids, 'in its place');
+        again.remove(ids[0]);
+        again.destroy();
+
+        const late = await open(dir, {undoTime: 1});
+        equal([late.canUndo, blobs(dir).length, late._tidyId], [false, 2, 0], 'too late');
 
         // As after a crash: the index no longer names the file, but it is there.
         write(`${dir}/blobs/left-over`, 'x');
-        equal(texts(await open(dir)), ['kept'], 'the rest stays');
-        equal(blobs(dir).length, 1, 'deleted at the next start');
+        await open(dir);
+        equal(blobs(dir).length, 2, 'files without a clip are deleted');
+    },
+
+    async 'can undo losing a name or a text'() {
+        const store = await open();
+        const quill = await store.addQuill('address', 'old street');
+        await store.addQuill('other', 'x');
+        store.setPinned(quill.id, false);
+        equal(store.quillNamed('address'), null, 'the name is gone');
+        store.undo();
+        equal(store.clips.map(({tag, text}) => [tag, text]),
+            [['address', 'old street'], ['other', 'x']], 'and back in its place');
+
+        await store.addQuill('Address', 'new street');
+        equal(store.quillNamed('address').text, 'new street', 'replaced');
+        store.undo();
+        equal(store.clips.map(({tag, text}) => [tag, text]),
+            [['address', 'old street'], ['other', 'x']], 'the old text is back');
+    },
+
+    async 'keeps long texts out of the index'() {
+        const store = await open();
+        const dir = store._files._dir.get_path();
+        const long = 'long text é '.repeat(100_000);
+        const {id} = await store.add(plain(long));
+        await store.flush();
+        ok(GLib.file_get_contents(`${dir}/clips.json`)[1].length < 1000, 'small index');
+        equal(blobs(dir).length, 1, 'one file');
+        await store.add(plain('short'));
+        await store.flush();
+        equal(blobs(dir).length, 1, 'written once');
+
+        const again = await open(dir);
+        equal(again.get(id).text === long, true, 'read again');
+        await again.add(plain(long));
+        equal(again.clips.length, 2, 'recognised as the same');
+        again.setText(id, 'now short');
+        await again.flush();
+        equal([blobs(dir).length, again.get(id).textBlob], [0, ''], 'file deleted');
+    },
+
+    async 'copes with file names that are not valid text'() {
+        const store = await open();
+        const uri = 'file:///home/me/private%E9.txt';
+        const clip = await store.add({text: '', formats: [
+            {mime: 'text/uri-list', bytes: bytes(`${uri}\r\n`)}]});
+        equal([clip.kind, clip.text], ['files', uri], 'kept by its address');
     },
 
     async 'clears old clips by itself'() {
@@ -393,7 +446,7 @@ await run({
         await sleep(2700);
         equal(texts(store), ['x', 'pinned', 'new'], 'when the time comes');
         ok(store._tidyId > 0, 'the timer waits for the next one');
-        equal(blobs(store._dir.get_path()).length, 1, 'files');
+        equal(blobs(store._files._dir.get_path()).length, 1, 'files');
         store.setPinned(pinned.id, false);
         equal(texts(store), ['x', 'pinned', 'new'], 'an old clip stays when it is unpinned');
         store.destroy();
@@ -416,12 +469,12 @@ await run({
         const store = await open();
         await store.add(plain('a'));
         await sleep(800);
-        equal(readIndex(store._dir.get_path()).length, 1, 'saved');
+        equal(readIndex(store._files._dir.get_path()).clips.length, 1, 'saved');
     },
 
     async 'keeps the last changes when restarted at once'() {
         const store = await open();
-        const dir = store._dir.get_path();
+        const dir = store._files._dir.get_path();
         const adding = store.add(html('late', '<b>'));
         store.destroy();
         const again = await open(dir);
@@ -432,7 +485,7 @@ await run({
 
     async 'never overwrites clips that were not loaded'() {
         const first = await open();
-        const dir = first._dir.get_path();
+        const dir = first._files._dir.get_path();
         await first.add(plain('precious'));
         await first.flush();
 
@@ -453,11 +506,23 @@ await run({
         write(`${dir}/blobs/some-blob`, 'data');
         for (const content of ['{"half', '{"not": "a list"}']) {
             write(`${dir}/clips.json`, content);
-            equal((await open(dir)).clips, [], 'empty');
+            const damaged = await open(dir);
+            equal([damaged.clips, damaged.isDamaged], [[], true], 'empty, and reported');
         }
+        const store = await open(dir);
+        ok(!store.isDamaged, 'a new index is fine');
         ok(GLib.file_test(`${dir}/clips.json.broken`, GLib.FileTest.EXISTS), 'first');
         ok(GLib.file_test(`${dir}/clips.json.broken.1`, GLib.FileTest.EXISTS), 'second');
         equal(blobs(dir), ['some-blob'], 'blobs stay');
+
+        const old = GLib.DateTime.new_now_utc().add_days(-8);
+        for (const name of ['clips.json.broken', 'clips.json.broken.1']) {
+            Gio.File.new_for_path(`${dir}/${name}`).set_attribute_uint64('time::modified',
+                old.to_unix(), Gio.FileQueryInfoFlags.NONE, null);
+        }
+        await open(dir);
+        equal([blobs(dir), GLib.file_test(`${dir}/clips.json.broken`, GLib.FileTest.EXISTS)],
+            [[], false], 'all deleted after a week');
     },
 
     async 'skips bad entries and orphan blobs'() {
@@ -472,18 +537,20 @@ await run({
             {mime: 'text/x', blob: '../outside', size: 1},
             null,
         ]};
-        write(`${dir}/clips.json`, JSON.stringify([
-            null, 7, 'text', {}, {...good, id: 2}, {...good, id: '3', kind: 'odd'},
+        writeIndex(dir, [
+            null, 7, 'text', {}, {...good, id: 2}, {...good, id: '3', hash: 'h3', text: 'from a newer version', kind: 'odd'},
             {...good, id: '4', formats: null}, {...good, id: '5', kind: 'image', text: '', formats: []},
             good, good,
-        ]));
+        ]);
         const store = await open(dir);
-        equal(texts(store), ['good'], 'one entry');
+        equal(store.clips.map(({kind, text}) => [kind, text]),
+            [['text', 'from a newer version'], ['text', 'good']], 'usable entries');
+        store.remove('3');
         equal(store.clips[0].formats.map(({blob}) => blob), ['used'], 'formats');
         equal(blobs(dir), ['used'], 'orphans');
         store.remove('1');
         store.destroy();
-        await store.flush();
+        await open(dir, {undoTime: 1});
         equal([blobs(dir), GLib.file_test(`${dir}/outside`, GLib.FileTest.EXISTS)],
             [[], true], 'after removal');
     },

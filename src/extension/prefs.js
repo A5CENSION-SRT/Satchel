@@ -691,33 +691,31 @@ function clipboardPage(window, settings, service) {
         () => request(window, service.ClearHistoryAsync())));
     [
         switchRow(settings, 'private-mode', _('Private Mode'), _('Stop recording what you copy')),
-        spinRow(settings, 'history-limit', _('Items to Keep'),
-            _('Pinned items are always kept'), 10),
+        choiceRow(settings, 'history-limit', [10, 25, 50, 100, 250, 500, 1000],
+            _('Items to Keep'), String),
         spinRow(settings, 'max-clip-size', _('Largest Item'),
             _('In MiB. Larger copies are not recorded.'), 1),
-        autoClearRow(settings),
+        choiceRow(settings, 'auto-clear-days', [0, 1, 7, 30, 90, 365],
+            _('Delete Unused Items'), count => count === 0
+                ? _('Never') : ngettext('After %d day', 'After %d days', count).format(count)),
         clear,
     ].forEach(row => history.add(row));
     page.add(history);
     return page;
 }
 
-// A list, because stepping through numbers would pass by "1 day", which deletes
+// A list, because stepping through numbers would pass by small ones, which delete
 // most of the history at once.
-function autoClearRow(settings) {
-    const days = [0, 1, 7, 30, 90, 365];
-    const current = settings.get_int('auto-clear-days');
-    if (!days.includes(current))
-        days.push(current);
+function choiceRow(settings, key, choices, title, getLabel) {
+    const current = settings.get_int(key);
+    const values = [...new Set([...choices, current])].sort((a, b) => a - b);
     const row = new Adw.ComboRow({
-        title: _('Delete Unused Items'),
+        title,
         subtitle: _('Pinned items are always kept'),
-        model: Gtk.StringList.new(days.map(count => count === 0
-            ? _('Never') : ngettext('After %d day', 'After %d days', count).format(count))),
-        selected: days.indexOf(current),
+        model: Gtk.StringList.new(values.map(getLabel)),
+        selected: values.indexOf(current),
     });
-    row.connect('notify::selected',
-        () => settings.set_int('auto-clear-days', days[row.selected]));
+    row.connect('notify::selected', () => settings.set_int(key, values[row.selected]));
     return row;
 }
 

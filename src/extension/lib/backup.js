@@ -7,7 +7,6 @@ import {foldName} from './search.js';
 const FORMAT = 'satchel-quill';
 const VERSION = 1;
 const MAX_ENTRIES = 5000;
-const MAX_NAME_LENGTH = 200;
 
 // Callers use it too, to refuse a file before reading it.
 export const MAX_BACKUP_SIZE = 16 * 1024 * 1024;
@@ -47,8 +46,6 @@ export function parseQuills(bytes) {
         const tag = entry.tag.trim();
         if (!tag || !text.trim())
             throw new Error(`Entry ${index + 1} needs a name and a text`);
-        if (tag.length > MAX_NAME_LENGTH)
-            throw new Error(`The name of entry ${index + 1} is too long`);
         const name = foldName(tag);
         if (names.has(name))
             throw new Error(`The name “${tag}” is used twice`);
