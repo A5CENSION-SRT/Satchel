@@ -3,6 +3,7 @@
   "name": "Satchel",
   "description": "Clipboard history, saved snippets, emoji and a drag-and-drop shelf. Satchel reads and writes the clipboard, and keeps its history on this computer only.",
   "shell-version": ["50"],
+  "url": "https://github.com/A5CENSION-SRT/Satchel",
   "settings-schema": "@schema_id@",
   "version-name": "@version@"
 }

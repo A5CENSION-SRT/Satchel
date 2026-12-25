@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
+  <enum id="@schema_id@.position">
+    <value nick="cursor" value="0"/>
+    <value nick="pointer" value="1"/>
+    <value nick="center" value="2"/>
+  </enum>
+  <enum id="@schema_id@.style">
+    <value nick="system" value="0"/>
+    <value nick="light" value="1"/>
+    <value nick="dark" value="2"/>
+  </enum>
+  <enum id="@schema_id@.density">
+    <value nick="comfortable" value="0"/>
+    <value nick="compact" value="1"/>
+  </enum>
   <schema id="@schema_id@" path="/org/gnome/shell/extensions/satchel/">
     <key name="open-clipboard" type="as">
       <default>@open_clipboard@</default>
@@ -12,6 +26,75 @@
     <key name="copy-screen-text" type="as">
       <default>@copy_screen_text@</default>
       <summary>Select a screen area and copy its text</summary>
+    </key>
+    <key name="paste-next" type="as">
+      <default>@paste_next@</default>
+      <summary>Paste the next item from the paste stack</summary>
+    </key>
+    <key name="toggle-shelf" type="as">
+      <default>@toggle_shelf@</default>
+      <summary>Show or hide the shelf</summary>
+    </key>
+    <key name="history-limit" type="i">
+      <range min="10" max="1000"/>
+      <default>100</default>
+      <summary>Unpinned clips to keep</summary>
+    </key>
+    <key name="max-clip-size" type="i">
+      <range min="1" max="64"/>
+      <default>16</default>
+      <summary>Largest clip to keep, in MiB</summary>
+    </key>
+    <key name="private-mode" type="b">
+      <default>false</default>
+      <summary>Stop recording new clips</summary>
+    </key>
+    <key name="shelf-on-drag" type="b">
+      <default>true</default>
+      <summary>Show the shelf when something is dragged to the top bar</summary>
+    </key>
+    <key name="ocr-language" type="s">
+      <default>'eng'</default>
+      <summary>Tesseract language used to read text from the screen</summary>
+    </key>
+    <key name="recent-emoji" type="as">
+      <default>[]</default>
+      <summary>Most recently used emoji, newest first</summary>
+    </key>
+    <key name="show-indicator" type="b">
+      <default>true</default>
+      <summary>Show the top bar icon</summary>
+    </key>
+    <key name="tabs" type="as">
+      <default>['clipboard', 'quill', 'emoji']</default>
+      <summary>Popup tabs that are shown, in order</summary>
+    </key>
+    <key name="popup-width" type="i">
+      <range min="300" max="640"/>
+      <default>380</default>
+      <summary>Popup width in pixels</summary>
+    </key>
+    <key name="popup-height" type="i">
+      <range min="240" max="720"/>
+      <default>420</default>
+      <summary>Largest popup height in pixels</summary>
+    </key>
+    <key name="popup-position" enum="@schema_id@.position">
+      <default>'cursor'</default>
+      <summary>Where the popup opens</summary>
+      <description>"cursor" is the text cursor, or the pointer when the app does not report one.</description>
+    </key>
+    <key name="popup-style" enum="@schema_id@.style">
+      <default>'system'</default>
+      <summary>Popup colours</summary>
+    </key>
+    <key name="popup-density" enum="@schema_id@.density">
+      <default>'comfortable'</default>
+      <summary>Space between rows</summary>
+    </key>
+    <key name="show-key-hints" type="b">
+      <default>true</default>
+      <summary>Show keyboard hints at the bottom of the popup</summary>
     </key>
   </schema>
 </schemalist>

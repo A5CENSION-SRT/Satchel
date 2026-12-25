@@ -4,7 +4,7 @@ project('satchel',
   meson_version: '>= 1.1.0',
 )
 
-uuid = 'satchel@snehal-reddy.github.io'
+uuid = 'satchel@a5cension-srt.github.io'
 schema_id = 'org.gnome.shell.extensions.satchel'
 extension_dir = get_option('datadir') / 'gnome-shell' / 'extensions' / uuid
 

@@ -18,6 +18,10 @@
 
 **Quill**: saved values found by name. A pinned clip with a tag is a Quill entry.
 
+- New entries can be made inside the popup without the mouse: Ctrl+N opens a name and value form, Enter saves, Esc cancels. Text already typed in the search box becomes the name.
+- When a search finds no Quill entry, the list offers "New Quill entry" as its last row.
+- Ctrl+T on a clip names it, which turns it into a Quill entry. Ctrl+E edits an entry.
+
 **Emoji**: offline keyword search, most used first.
 
 **Shelf**: drag files and folders in at the top bar, and drag them out later. Holds links to files, not copies.
@@ -28,6 +32,38 @@
 
 **Copy text from the screen**: select an area, read it offline with Tesseract.
 
+## Requirements
+
+- **Plug and play:** one extension to install, with no separate app and no setup step.
+- **Works without GTK:** only the shelf window and the settings window use GTK 4. If GTK can't start, everything except those two keeps working, and the shelf says why it is unavailable.
+- **Optional tools stay optional:** without Tesseract, only copying text from the screen is unavailable.
+- **Every action works from the keyboard and with the mouse**, in the popup, the top bar menu and the shelf.
+- **Settings cover each feature:** shortcuts, history size, clip size, private mode, Quill entries, shelf behaviour and screen text language.
+- **Fast:** the popup opens in under 50 ms.
+- **Light:** no polling and no timers while idle, so idle CPU use is about zero. Work happens only on a copy, a key press or a drag. The shelf helper does not run until it is needed.
+- **Settings live in GNOME's Extensions app**, through the extension's own preferences window.
+
+## Settings
+
+| Page | Settings |
+|---|---|
+| General | Top bar icon, tabs shown and their order |
+| Appearance | Popup width and height, position (text cursor, pointer or centre), style (system, light or dark), row density, keyboard hints; with a reset button |
+| Quill | Add, edit, search and delete entries |
+| Shortcuts | Edit or clear each shortcut, with a warning when it is already taken |
+| Clipboard | History size, clip size, private mode, clear history |
+| Shelf and screen text | Open the shelf on drag, text language |
+
+- Changes apply at once, without a restart.
+- At least one tab stays on. Turning a tab off also takes it out of the search.
+- With the top bar icon hidden, settings stay reachable from the popup and the Extensions app.
+
+## Quality bar
+
+- A README with real screenshots.
+- Automated unit and headless Shell tests.
+- No Satchel warnings in the Shell log.
+
 ## Shortcuts
 
 | Shortcut | Action |
@@ -35,6 +71,8 @@
 | Super+X | Clipboard |
 | Super+. | Quill and Emoji |
 | Super+Shift+X | Copy text from the screen |
+| Super+Shift+V | Paste the next item from the paste stack |
+| Super+Shift+D | Shelf |
 
 ## Proposed, not confirmed
 
@@ -43,7 +81,7 @@
 
 ## Not planned
 
-Fill-in snippets; zip, resize or convert actions; window snapping; app launching; AI chat.
+A list of excluded apps (copies marked secret by password managers are still skipped). Fill-in snippets; zip, resize or convert actions; window snapping; app launching; AI chat.
 
 ## Order
 
@@ -52,3 +90,9 @@ Fill-in snippets; zip, resize or convert actions; window snapping; app launching
 3. Quill and Emoji tabs
 4. Shelf
 5. Paste stack, smart actions, copying text from the screen
+
+## Publishing
+
+Under the GitHub account A5CENSION-SRT, then on extensions.gnome.org. The extension ID `satchel@a5cension-srt.github.io` must not change after the first release.
+
+After the first version works: a short welcome that helps set shortcuts, and an import from Clipboard Indicator. Both are proposals, not confirmed.
