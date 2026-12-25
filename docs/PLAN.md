@@ -51,7 +51,7 @@
 
 **Emoji**: offline keyword search. Your most used come first, then the commonly used ones.
 
-**Shelf**: drag files and folders in at the top bar, and drag them out later. Holds links to files, not copies. It opens and closes smoothly, and the drop area lights up with an icon as a file comes close.
+**Shelf**: drag files and folders in at the top bar, and drag them out later. Holds links to files, not copies. It always opens in the middle of the top bar, under the clock, on the screen in use. It opens and closes smoothly, and the drop area lights up with an icon as a file comes close.
 
 **Paste stack**: copy several items, then paste them in order.
 
