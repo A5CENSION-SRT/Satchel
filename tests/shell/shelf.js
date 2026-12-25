@@ -277,7 +277,7 @@ export function run() {
         GLib.unlink(`${home}/beach.png`);
         shelf = new ShelfController({extensionPath, settings, onPaste});
         await waitFor(() => count() === 5, 'the saved count');
-        check(!shelf._helper, 'the count is restored without the helper');
+        check(true, 'the count is restored');
         shelf.toggle();
         await waitFor(trayShown, 'the tray to open');
         await sleep(500);

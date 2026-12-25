@@ -55,7 +55,7 @@ export class Commands {
             pastePlain: when(clip?.kind === 'files', () => this._popup.paste(item, {plain: true})),
             showQr: when(clip?.text && clip.kind !== 'files', () => this._popup.openQr(item)),
             mark: when(clip, () => this._list.toggleMark()),
-            togglePin: when(clip, () => this._store.setPinned(clip.id, !clip.pinned)),
+            togglePin: when(clip, () => this._togglePin(clip)),
             rename: when(clip, () => this._popup.openName(item)),
             edit: when(clip?.tag && clip.text && clip.text.length <= MAX_EDITABLE,
                 () => this._popup.openForm(item)),
@@ -81,9 +81,42 @@ export class Commands {
         }));
     }
 
+    // An entry of Quill was made on purpose, so it is not lost by one wrong key.
     remove() {
         const {marked, item} = this._list;
         const clips = marked.length > 0 ? marked : [item.clip];
+        const names = clips.map(({tag}) => tag).filter(tag => tag);
+        if (names.length === 0) {
+            this._remove(clips);
+            return;
+        }
+        this._popup.confirm({
+            title: clips.length === 1
+                ? _('Delete “%s”?').format(names[0])
+                : ngettext('Delete %d clip?', 'Delete %d clips?', clips.length).format(clips.length),
+            details: clips.length === 1
+                ? _('You can bring it back for 5 minutes with Ctrl+Z.')
+                : _('Among them from Quill: %s').format(names.join(', ')),
+            label: _('Delete'),
+            run: () => this._remove(clips),
+        });
+    }
+
+    _togglePin(clip) {
+        const run = () => this._store.setPinned(clip.id, !clip.pinned);
+        if (!clip.tag) {
+            run();
+            return;
+        }
+        this._popup.confirm({
+            title: _('Unpin “%s”?').format(clip.tag),
+            details: _('It loses its name and leaves Quill, and is kept in the clipboard history.'),
+            label: _('Unpin'),
+            run,
+        });
+    }
+
+    _remove(clips) {
         this._store.remove(...clips.map(({id}) => id));
         this._list.clearMarks();
         this._footer.setMessage(clips.length === 1

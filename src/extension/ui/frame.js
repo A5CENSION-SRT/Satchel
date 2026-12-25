@@ -9,13 +9,14 @@ import St from 'gi://St';
 import {getIBusManager} from 'resource:///org/gnome/shell/misc/ibusManager.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {SOFTLY} from './motion.js';
+import {PAGE_TURN, SOFTLY} from './motion.js';
 import {placePopup} from './placement.js';
 
 // From stylesheet.css: padding and border on both sides of a panel.
 export const PANEL_FRAME = 18;
 const SCROLL_LANE = 8;
 const PANEL_GAP = 8;
+const PAGE_SHIFT = 24;
 const CARD_WIDTH = 360;
 const MIN_CARD_WIDTH = 240;
 // How long the card stays when the selection moves on to a row without one. A
@@ -64,6 +65,8 @@ export class Frame {
         // Where each panel is or is moving to.
         this._boxes = new Map();
         this._isCardLeaving = false;
+        // A picture of the last page while it leaves, see turnPage().
+        this._lastPage = null;
         this._scrolled = 0;
         this._styleClass = '';
 
@@ -200,7 +203,48 @@ export class Frame {
         this._grab = null;
     }
 
+    // To be called before the contents change to another page, which then comes
+    // from the right (1) or from the left (-1), while a picture of the last one
+    // fades away.
+    turnPage(direction) {
+        // The page has been turned twice before it could be drawn.
+        if (!this.isOpen || (this._lastPage && this._content.opacity === 0))
+            return;
+
+        this._endPageTurn();
+        const clip = this._content.get_parent();
+        const [x, y] = clip.get_transformed_position();
+        const {width, height} = clip;
+        const area = new Mtk.Rectangle({
+            x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height),
+        });
+        const [, , , scale] = global.stage.get_capture_final_size(area);
+        const page = new Clutter.Actor({
+            content: global.stage.paint_to_content(area, scale, null, Clutter.PaintFlag.NO_CURSORS),
+            width: area.width,
+            height: area.height,
+        });
+        this._lastPage = page;
+        clip.add_child(page);
+        this._content.set({opacity: 0, translation_x: direction * PAGE_SHIFT});
+        this._content.ease({opacity: 255, translation_x: 0, ...PAGE_TURN});
+        page.ease({
+            opacity: 0,
+            ...PAGE_TURN,
+            onComplete: () => this._endPageTurn(),
+        });
+    }
+
+    _endPageTurn() {
+        this._lastPage?.destroy();
+        this._lastPage = null;
+        this._content.remove_transition('opacity');
+        this._content.remove_transition('translation-x');
+        this._content.set({opacity: 255, translation_x: 0});
+    }
+
     hide() {
+        this._endPageTurn();
         this.actor.hide();
         this._onHidden();
     }

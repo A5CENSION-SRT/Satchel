@@ -10,6 +10,7 @@ import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/ext
 import {joinClips} from '../lib/parts.js';
 import {buildIndex} from '../lib/search.js';
 import {Commands} from './commands.js';
+import {ConfirmView} from './confirmView.js';
 import {clipTitle} from './details.js';
 import {Footer} from './footer.js';
 import {Frame, PANEL_FRAME} from './frame.js';
@@ -42,12 +43,14 @@ export class Popup {
         this._scope = 'all';
         this._emojiGroup = null;
         // 'search', or one of these: 'filters', 'actions', 'tag' (name a clip),
-        // 'form' (Quill entry, new without a subject) and 'qr'. `_subject` is
-        // the item they are about.
+        // 'form' (Quill entry, new without a subject), 'qr' and 'confirm'.
+        // `_subject` is the item they are about.
         this._mode = 'search';
         this._subject = null;
         // What to choose from in the modes 'filters' and 'actions'.
         this._choices = [];
+        // What to do in the mode 'confirm' when the answer is yes.
+        this._confirmed = null;
         this._savedQuery = '';
         // Whether the card shows all that is known about any clip.
         this._showsDetails = false;
@@ -106,6 +109,14 @@ export class Popup {
             onChanged: () => this._frame.fitContent(),
         });
         this._qr = new QrView({onKeyPress, onResize: () => this._layOut()});
+        this._confirmView = new ConfirmView({
+            onKeyPress,
+            onCancel: () => this._goBack(),
+            onConfirm: () => {
+                this._leaveMode();
+                this._confirmed();
+            },
+        });
         this._placeholder = new St.Label({
             style_class: 'satchel-placeholder',
             x_align: Clutter.ActorAlign.CENTER,
@@ -126,7 +137,8 @@ export class Popup {
         });
         for (const actor of [
             this._searchBox.actor, this._tabBar.tabs, this._tabBar.groups, this._list.actor,
-            this._form.actor, this._qr.actor, this._placeholder, this._footer.actor,
+            this._form.actor, this._qr.actor, this._confirmView.actor, this._placeholder,
+            this._footer.actor,
         ])
             content.add_child(actor);
 
@@ -143,6 +155,7 @@ export class Popup {
                     this.close();
                     this._onAction(id, clip);
                 },
+                confirm: question => this._confirm(question),
                 openQr: item => this._openQr(item),
                 openName: item => this._enterMode('tag', item, item.clip.tag),
                 openForm: item => this._openForm(item),
@@ -311,11 +324,13 @@ export class Popup {
     _enterMode(mode, subject, text = '') {
         if (this._mode === 'search')
             this._savedQuery = this._searchBox.text;
+        this._frame.turnPage(1);
         this._subject = subject;
         this._setMode(mode, text);
     }
 
     _leaveMode(selectedId = this._subject?.clip?.id) {
+        this._frame.turnPage(-1);
         this._qr.clear();
         this._setMode('search', this._savedQuery, selectedId);
         this._searchBox.focus();
@@ -384,7 +399,8 @@ export class Popup {
         });
         this._form.actor.visible = mode === 'form';
         this._qr.actor.visible = mode === 'qr';
-        this._placeholder.visible = items.length === 0 && !['form', 'qr'].includes(mode);
+        this._confirmView.actor.visible = mode === 'confirm';
+        this._placeholder.visible = items.length === 0 && !['form', 'qr', 'confirm'].includes(mode);
         this._placeholder.text = this._getEmptyText();
 
         this._list.setItems(items, {query, selectedId, fallback});
@@ -401,6 +417,7 @@ export class Popup {
         switch (this._mode) {
         case 'form':
         case 'qr':
+        case 'confirm':
             return [];
         case 'tag':
             return [{type: 'clip', clip: this._subject.clip}];
@@ -576,6 +593,7 @@ export class Popup {
                 return true;
             },
             switchField: () => (this._form.isFocused ? this._searchBox : this._form).focus(),
+            switchButton: () => this._confirmView.switchButton(),
             openActions: () => this._openActions(),
             openFilters: () => this._openFilters(),
             togglePreview: () => this._togglePreview(),
@@ -659,6 +677,13 @@ export class Popup {
         this._qr.actor.grab_key_focus();
         this._qr.show(item.clip.text, clipTitle(item.clip),
             this._settings.get_int('popup-width') - PANEL_FRAME).catch(logError);
+    }
+
+    _confirm({run, ...question}) {
+        this._confirmed = run;
+        this._enterMode('confirm', this._list.item);
+        this._confirmView.ask(question);
+        this._frame.fitContent();
     }
 
     _showSettings() {

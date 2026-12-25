@@ -18,6 +18,7 @@ drag signals -> ShelfController -> shelf/shelf.js (separate GTK 4 process)
 - GJS can't implement `Meta.SelectionSource.read_async()`, so a clip goes back on the clipboard in one format, offered under several names.
 - Blur my Shell blurs any actor with the style class `popup-menu-content` below a direct child of `Main.uiGroup`, removes its background and adds `bms-popup-blurred` to it. The class `bms-popup-blur-skip` opts out, `bms-popup-blur-target` opts in.
 - GdkPixbuf's `*_async` loaders block the main loop for 200 to 370 ms with a 4K PNG; `get_file_info_async()` only reads the size. `St.TextureCache.load_file_async()` does not block, but never reports an unreadable file.
+- Only windows and the stage have `paint_to_content()`, which takes a picture in the same frame. Key presses bubble only to actors that are `reactive`.
 - The stage's `presented` signal can't be used from GJS; `after-update` works. One notch of a mouse wheel arrives as two events, one smooth and one with a direction.
 - When an app exits, Mutter puts its text back on the clipboard without a password manager's secret mark.
 - Call `launcher.close()` after `Meta.WaylandClient.new_subprocess()`, or the window of a stopped client stays on screen.
@@ -126,7 +127,7 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 | `results.js` | What the list shows |
 | `searchBox.js`, `tabBar.js`, `footer.js` | The controls around the list |
 | `keys.js`, `commands.js` | Which key does what; what can be done with a clip |
-| `quillForm.js`, `preview.js`, `qrView.js` | The other views |
+| `quillForm.js`, `preview.js`, `qrView.js`, `confirmView.js` | The other views |
 | `images.js`, `roundedImage.js` | Load images; draw them with round corners |
 | `details.js`, `labels.js`, `motion.js`, `warmUp.js` | Texts about a clip, label helpers, shared animation, first drawing |
 
@@ -144,8 +145,8 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 - Keys that IBus uses for its emoji picker are taken from it, noted in `ibus-keys` and given back when the shortcut changes or Satchel is turned off.
 
 ### platform/shelfController.js — `export class ShelfController`
-- `new ShelfController({extensionPath, settings, onPaste, idleTime})`, `onPaste(uris, copyOnly)` being called when items are to be pasted, and `idleTime` being the ms after which the hidden helper quits, 5 minutes by default; `toggle()`, `show()`, `hide()`.
-- Shows the tray centred under the top bar when a client drag comes near it anywhere along its width, hides it when the drag leaves. A count button in the top bar opens it again, and so does the pointer near the clock when there are items. Both open it without the focus. The helper starts on first use, and is restarted at most once if it crashes.
+- `new ShelfController({extensionPath, settings, onPaste, idleTime})`, `onPaste(uris, copyOnly)` being called when items are to be pasted, and `idleTime` being the ms after which the hidden helper quits, 5 minutes by default, when the shelf is empty; `toggle()`, `show()`, `hide()`.
+- Shows the tray centred under the top bar when a client drag comes near it anywhere along its width, hides it when the drag leaves. A count button in the top bar opens it again, and so does the pointer near the clock when there are items. Both open it without the focus. The helper starts on first use, or with the extension when there are items, and is restarted at most once if it crashes.
 
 ### shelf/shelf.js
 - `trayShape.js` draws the outline. The controller sends the bar's colour with each `show`. When the bar is see-through, it is the darkest of a few places on the screen, or the lightest under dark text.

@@ -16,7 +16,7 @@
 - With "Paste directly" turned off in settings, choosing an item only copies it.
 - Choosing an item closes the popup and pastes at the text cursor straight away. Without a place to paste, the item is copied and a brief "Copied" says so, as it does for Ctrl+C.
 - Ctrl++ and Ctrl+- make the popup bigger and smaller, Ctrl+0 restores the default size, and Ctrl with the mouse wheel does the same. The size is remembered.
-- Changes of size, tab and selection are animated softly, in 150 ms at most, and never delay typing or pasting. With animations turned off in the system, everything changes at once.
+- Changes of size, tab and selection are animated softly, in 150 ms at most. Another page, such as the actions, slides in over 180 ms while the last one fades. None of it delays typing or pasting. With animations turned off in the system, everything changes at once.
 - With Blur my Shell installed, the popup takes on its blur for menus, with the user's own pipeline. Text stays readable over any window. A setting turns this off for Satchel.
 - Everything lines up on the same left and right edges, with or without a scroll bar. The popup is only as tall as its content needs.
 - An exact Quill name always ranks first.
@@ -38,6 +38,7 @@
 - An empty Quill tab suggests common entries to fill in: address, email and phone number.
 - New entries can be made inside the popup without the mouse: Ctrl+N opens a name and value form, Enter saves, Esc cancels. Text already typed in the search box becomes the name. Names are unique: a name that is taken is pointed out, and Enter again replaces that entry.
 - When a search finds no Quill entry, the list offers "New Quill entry" as its last row.
+- Deleting or unpinning an entry asks first, in the popup and in the settings. It can still be undone afterwards.
 - Ctrl+T on a clip names it, which turns it into a Quill entry. Ctrl+E edits an entry.
 
 **Undo**: a deleted clip can be brought back for 5 minutes, with Ctrl+Z in the popup or an Undo button.
@@ -79,7 +80,7 @@
 - **Every action works from the keyboard and with the mouse**, in the popup, the top bar menu and the shelf.
 - **Settings cover each feature:** shortcuts, history size, clip size, private mode, Quill entries, shelf behaviour and screen text language.
 - **Fast:** the popup opens in about 50 ms or less.
-- **Light:** no polling and no timers while idle, so idle CPU use is about zero. Work happens only on a copy, a key press or a drag. The shelf helper does not run until it is needed.
+- **Light:** no polling and no timers while idle, so idle CPU use is about zero. Work happens only on a copy, a key press or a drag. The shelf helper runs only while there are items on the shelf, so that it opens at once, and for 5 minutes after it was last used.
 - **Settings live in GNOME's Extensions app**, through the extension's own preferences window.
 
 ## Settings

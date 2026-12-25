@@ -107,7 +107,7 @@ export class SearchBox {
     sync(mode, scope) {
         const inForm = mode === 'form';
         const hint = this._getHint(mode, scope);
-        this.actor.visible = mode !== 'qr';
+        this.actor.visible = !['qr', 'confirm'].includes(mode);
         this._name.visible = inForm;
         this._entry.hint_text = inForm ? '' : hint;
         this._entry.accessible_name = hint;

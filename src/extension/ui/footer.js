@@ -44,6 +44,7 @@ export class Footer {
 
     sync({mode, hasActions, hasMarks, canUndo, hasPreview, status}) {
         const searching = mode === 'search';
+        this.actor.visible = mode !== 'confirm';
         this._back.visible = !searching;
         this._undo.visible = searching && canUndo && !hasMarks;
         this._paste.visible = searching && hasMarks;

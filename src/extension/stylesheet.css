@@ -23,6 +23,7 @@
 .satchel-groups,
 .satchel-form,
 .satchel-qr,
+.satchel-confirm,
 .satchel-placeholder,
 .satchel-footer {
     margin-right: 8px;
@@ -270,6 +271,46 @@
 
 .satchel-qr-caption {
     padding: 8px 16px 0;
+}
+
+.satchel-confirm {
+    padding: 16px 8px 8px;
+    spacing: 6px;
+}
+
+.satchel-confirm-title {
+    font-size: 1.1em;
+    font-weight: bold;
+}
+
+.satchel-confirm-buttons {
+    padding-top: 14px;
+    spacing: 8px;
+}
+
+.satchel-confirm-button {
+    padding: 9px 12px;
+    border-radius: 12px;
+    font-weight: bold;
+    background-color: rgba(128, 128, 128, 0.25);
+    transition-duration: 100ms;
+}
+
+.satchel-confirm-button:hover {
+    background-color: rgba(128, 128, 128, 0.4);
+}
+
+.satchel-confirm-button.satchel-destructive {
+    color: #ffffff;
+    background-color: #c01c28;
+}
+
+.satchel-confirm-button.satchel-destructive:hover {
+    background-color: #d5303c;
+}
+
+.satchel-confirm-button:focus {
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.75);
 }
 
 /* A fixed style, for people who want it to differ from the Shell. The colours

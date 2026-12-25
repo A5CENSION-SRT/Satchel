@@ -39,6 +39,16 @@ Log out and in again, then turn Satchel on in the Extensions app, or with:
 gnome-extensions enable satchel@a5cension-srt.github.io
 ```
 
+### Other distributions
+
+Download the `.zip` file from the [releases](https://github.com/A5CENSION-SRT/Satchel/releases) and install it for your user:
+
+```sh
+gnome-extensions install satchel-*.shell-extension.zip
+```
+
+Then log out and in again, and turn it on as above.
+
 ### From source
 
 ```sh
@@ -118,7 +128,7 @@ Please [open an issue](https://github.com/A5CENSION-SRT/Satchel/issues) and leav
 
 ## Remove
 
-Turn Satchel off, then remove the package with `sudo apt remove satchel`, or an installation from source with `ninja -C build uninstall`. Your clips stay until you delete `~/.local/share/satchel`.
+Turn Satchel off, then remove the package with `sudo apt remove satchel`, the `.zip` file with `gnome-extensions uninstall satchel@a5cension-srt.github.io`, or an installation from source with `ninja -C build uninstall`. Your clips stay until you delete `~/.local/share/satchel`.
 
 ## Contributing
 

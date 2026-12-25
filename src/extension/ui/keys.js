@@ -42,10 +42,10 @@ export function isAlt(event) {
 export function handleKeyPress(event, mode, actions) {
     // Letters reach an entry only after a round trip through IBus. Enter has to
     // take the same way, or it would overtake the last letters typed. The Shell
-    // sends the event again when the input method did not use it. The QR view
-    // has no entry, so its keys come directly.
+    // sends the event again when the input method did not use it. Views without
+    // an entry get their keys directly.
     const fromInputMethod = (event.get_flags() & Clutter.EventFlags.FLAG_INPUT_METHOD) !== 0;
-    if (mode !== 'qr' && Main.inputMethod._context && !fromInputMethod)
+    if (!['qr', 'confirm'].includes(mode) && Main.inputMethod._context && !fromInputMethod)
         return Clutter.EVENT_PROPAGATE;
 
     const symbol = event.get_key_symbol();
@@ -74,6 +74,9 @@ function findAction(key, mode, actions) {
     switch (mode) {
     case 'qr':
         return key.ctrl && key.char === 'q' ? actions.goBack : null;
+    case 'confirm':
+        return [...TAB_KEYS, Clutter.KEY_Left, Clutter.KEY_Right].includes(key.symbol)
+            ? actions.switchButton : null;
     case 'form':
         return findFormAction(key, actions);
     case 'search':

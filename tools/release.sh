@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Makes the files of a release in dist/:
-#   satchel-VERSION.shell-extension.zip   for extensions.gnome.org, which does
-#                                         not allow preset clipboard shortcuts
 #   satchel_VERSION_all.deb               for Debian and Ubuntu
+#   satchel-VERSION.shell-extension.zip   for any distribution
+#   satchel-VERSION.store.zip             for extensions.gnome.org, which does
+#                                         not allow preset clipboard shortcuts
+#   SHA256SUMS                            of the files to download
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -22,13 +24,20 @@ build() {
     DESTDIR="$work/$1" meson install -C "$work/build-$1" > "$work/log"
 }
 
+# usage: pack NAME FILE [ZIP_OPTION...]
+pack() {
+    zip="$PWD/dist/$2"
+    rm -f "$zip"
+    (cd "$work/$1/$extension" && shift 2 && zip -qr -X "$zip" . "$@")
+}
+
 build store false
-zip="$PWD/dist/satchel-$version.shell-extension.zip"
-rm -f "$zip"
-# The Shell compiles the schema itself when it installs the file.
-(cd "$work/store/$extension" && zip -qr -X "$zip" . -x schemas/gschemas.compiled)
+# The store compiles the schema itself.
+pack store "satchel-$version.store.zip" -x schemas/gschemas.compiled
 
 build deb true
+pack deb "satchel-$version.shell-extension.zip"
+
 mkdir -p "$work/deb/DEBIAN" "$work/deb/usr/share/doc/satchel"
 cat > "$work/deb/usr/share/doc/satchel/copyright" <<EOF
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
@@ -58,4 +67,5 @@ find "$work/deb" -type d -exec chmod 755 {} +
 find "$work/deb" -type f -exec chmod 644 {} +
 dpkg-deb --root-owner-group --build "$work/deb" "dist/satchel_${version}_all.deb" > "$work/log"
 
+(cd dist && sha256sum "satchel_${version}_all.deb" "satchel-$version.shell-extension.zip" > SHA256SUMS)
 ls -l dist

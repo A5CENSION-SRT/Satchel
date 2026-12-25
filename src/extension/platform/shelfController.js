@@ -27,7 +27,8 @@ const HOVER_DELAY = 180;
 const CLOCK_REACH = 200;
 // GTK can take some seconds to start on a busy computer.
 const OPEN_TIMEOUT = 10000;
-// Hidden, the helper uses no CPU but about 65 MB of memory.
+// Hidden, the helper uses no CPU but about 65 MB of memory. So it stops after this
+// time when the shelf is empty. With items it stays, to open without a delay.
 const IDLE_TIME = 5 * 60 * 1000;
 // One restart after a crash; a helper that crashes twice stays off.
 const MAX_CRASHES = 2;
@@ -191,17 +192,21 @@ export class ShelfController {
     _setCount(count) {
         this._badgeLabel.text = `${count}`;
         this._badge.visible = count > 0;
+        this._watchIdle();
     }
 
-    // Shows the badge after login without starting the helper.
+    // Shows the badge after login, and starts the helper only when there are items.
     async _loadCount() {
         const file = Gio.File.new_for_path(
             GLib.build_filenamev([GLib.get_user_data_dir(), 'satchel', 'shelf.json']));
         try {
             const [contents] = await file.load_contents_async(this._cancellable);
             // The helper's own count is newer.
-            if (!this._helper)
-                this._setCount(JSON.parse(new TextDecoder().decode(contents)).uris.length);
+            if (this._helper)
+                return;
+            this._setCount(JSON.parse(new TextDecoder().decode(contents)).uris.length);
+            if (this._badge.visible)
+                this._ensureHelper();
         } catch {
             // Nothing saved yet. The helper reports and handles a broken file.
         }
@@ -448,14 +453,15 @@ export class ShelfController {
         this._window = null;
     }
 
-    // Stops a helper that has not been needed for a while. Items copied from
+    // Stops a helper that has had nothing to do for a while. Items copied from
     // the shelf stay on the clipboard only as long as it runs.
     _watchIdle() {
         if (this._idleId) {
             GLib.source_remove(this._idleId);
             this._idleId = 0;
         }
-        if (!this._helper || this._isOpen || this._dragging || this._helper.ownsClipboard)
+        if (!this._helper || this._isOpen || this._dragging || this._badge.visible ||
+            this._helper.ownsClipboard)
             return;
         this._idleId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, this._idleTime, () => {
             this._idleId = 0;

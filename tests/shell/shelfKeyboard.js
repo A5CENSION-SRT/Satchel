@@ -136,7 +136,7 @@ export function run() {
 
         // Stopping when it is not needed.
         shelf.destroy();
-        writeList([uri('Key 0.txt')]);
+        writeList([]);
         shelf = new ShelfController({extensionPath, settings, idleTime: 400});
         for (let i = 0; i < 3; i++) {
             shelf.toggle();
@@ -146,19 +146,26 @@ export function run() {
             await close();
             await waitFor(() => !shelf._helper, 'the helper to stop');
         }
-        check(count() === 1, 'a helper that is not used stops, and the badge stays');
+        check(!shelf._isOpen, 'a helper that is not used stops');
         await drag(0);
         await sleep(600);
         check(shelf._helper, 'it is kept during a drag');
         input.button(false);
         await waitFor(() => !shelf._helper, 'the helper to stop');
 
+        shelf.destroy();
+        writeList([uri('Key 0.txt')]);
+        shelf = new ShelfController({extensionPath, settings, idleTime: 400});
+        await waitFor(() => shelf._helper?.isReady, 'the helper to start for the item');
+        await sleep(600);
+        check(shelf._helper && !tray() && count() === 1, 'it is kept ready while there are items');
         shelf.toggle();
         await waitFor(trayShown, 'the tray');
         await press('Control_L', 'c');
+        await press('Delete');
         await close();
         await sleep(600);
-        check(shelf._helper, 'it is kept while the clipboard holds its items');
+        check(count() === 0 && shelf._helper, 'and while the clipboard holds one from there');
         global.display.get_selection().set_owner(Meta.SelectionType.SELECTION_CLIPBOARD,
             Meta.SelectionSourceMemory.new('text/plain', new GLib.Bytes([65])));
         await waitFor(() => !shelf._helper, 'the helper to stop');

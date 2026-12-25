@@ -196,8 +196,8 @@ async function keysHandled(popup, input) {
     if (popup.isOpen) {
         let arrived = false;
         const id = popup._frame.actor.connect('captured-event', (_actor, event) => {
-            // The QR view has no text field, so its keys do not go to IBus.
-            const isBack = popup._mode === 'qr' ||
+            // Without a text field, keys do not go to IBus.
+            const isBack = ['qr', 'confirm'].includes(popup._mode) ||
                 (event.get_flags() & Clutter.EventFlags.FLAG_INPUT_METHOD) !== 0;
             arrived ||= event.type() === Clutter.EventType.KEY_PRESS && isBack &&
                 event.get_key_symbol() === Clutter.KEY_F12;
@@ -570,6 +570,52 @@ async function testClipCommands(t) {
 }
 
 // Several clips at once.
+// Questions before a Quill entry goes.
+async function testConfirming(t) {
+    const {popup, store} = t;
+    const {id} = await store.addQuill('office', '4 Privet Drive');
+    const isAsking = () => popup._confirmView.actor.visible && popup._mode === 'confirm';
+    const label = () => global.stage.key_focus?.label;
+
+    await t.open();
+    t.select(({clip}) => clip?.id === id);
+    await t.press('Delete');
+    check(isAsking() && store.get(id) && label() === 'Delete', 'Delete asks first');
+    await sleep(250);
+    check(popup._frame._content.opacity === 255 && !popup._frame._lastPage, 'the page has turned');
+    await screenshot('confirm');
+    await t.press('Escape');
+    check(!isAsking() && popup.isOpen && store.get(id) && t.item().clip.id === id, 'Esc keeps it');
+    await t.press('Delete');
+    await t.press('Left');
+    check(label() === 'Cancel', 'the arrows go to the other button');
+    await t.press('Return');
+    check(!isAsking() && store.get(id), 'Cancel keeps it');
+    await t.press('Delete');
+    await t.press('Return');
+    check(!isAsking() && !store.get(id) && popup.isOpen, 'Enter deletes it');
+    check(t.message() === 'Removed', 'and says so');
+    await t.press('Control_L', 'z');
+    check(store.get(id)?.tag === 'office', 'which can be undone');
+
+    t.select(({clip}) => clip?.id === id);
+    await t.press('Control_L', 'p');
+    check(isAsking() && store.get(id).tag, 'taking away its pin and name asks too');
+    await t.press('Escape');
+
+    // With the mouse, through the actions.
+    await t.click(t.cellOf(({clip}) => clip?.id === id), Clutter.BUTTON_SECONDARY);
+    const last = popup._list.items.length - 1;
+    popup._list.select(last);
+    await sleep(200);
+    await t.click(popup._list.getCell(last));
+    check(isAsking(), 'Remove in the actions asks');
+    await sleep(200);
+    await t.click(popup._confirmView._confirm);
+    check(!store.get(id) && popup.isOpen, 'a click deletes it');
+    popup.close();
+}
+
 async function testMarking(t) {
     const {popup, store} = t;
     const list = popup._list;
@@ -1106,7 +1152,7 @@ export function run() {
         const context = await setUp();
         for (const test of [
             testOpening, testAlignment, testListAndSearch, testEmoji, testChoosing, testRealApp,
-            testClipCommands, testMarking, testFiltersAndNotes, testQuill, testPreview, testManyClips, testSkimming, testSize,
+            testClipCommands, testConfirming, testMarking, testFiltersAndNotes, testQuill, testPreview, testManyClips, testSkimming, testSize,
             testQr, testSettings, testStyles, testIndicator, testDestroying,
         ]) {
             report(test.name);

@@ -8,3 +8,6 @@ export const SOFTLY = {
     duration: 120,
     mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
 };
+
+// For a change of everything at once, which the eye needs longer to follow.
+export const PAGE_TURN = {...SOFTLY, duration: 180};
