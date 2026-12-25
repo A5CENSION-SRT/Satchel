@@ -84,6 +84,12 @@ export class TabBar {
         return ids[(ids.indexOf(group) + step + ids.length) % ids.length];
     }
 
+    // How far apart two groups are, below 0 when the second one comes first.
+    countGroups(from, to) {
+        const ids = [...this._groupButtons.keys()];
+        return ids.indexOf(to) - ids.indexOf(from);
+    }
+
     _createGroups() {
         const all = {id: null, name: _('All emoji'), icon: 'emoji-recent-symbolic'};
         for (const {id, name, icon} of [all, ...this._emojiIndex.groups]) {

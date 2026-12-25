@@ -6,6 +6,7 @@
 // and talks to it with one JSON object per line:
 //   stdin:  {cmd: 'show', color, dark}, with the look of the top bar
 //           {cmd: 'hide'}
+//           {cmd: 'contents', active}, whether to show more than the tray itself
 //           {cmd: 'near', active}, a drag that could be dropped here is close
 //   stdout: {event: 'count', count}, also sent once when the helper is ready
 //           {event: 'hover' | 'drag' | 'receive', active}
@@ -87,12 +88,14 @@ class Shelf {
         this._grid.unselect_all();
         this._tiles.forEach(tile => tile.refresh());
         this._window.present();
-        this._window.add_css_class('shown');
     }
 
     hide() {
         this._window.visible = false;
-        this._window.remove_css_class('shown');
+    }
+
+    showContents(active) {
+        setCssClass(this._window, 'shown', active);
     }
 
     setNear(active) {
@@ -278,6 +281,8 @@ class Shelf {
                 source.set_state(tile.isOnRemoveButton(x, y)
                     ? Gtk.EventSequenceState.DENIED : Gtk.EventSequenceState.CLAIMED);
             });
+            if (this._window.visible)
+                tile.add_css_class('new');
             this._tiles.set(uri, tile);
             this._grid.append(tile);
             tile.refresh();
@@ -456,6 +461,9 @@ async function readCommands(shelf, loop) {
             break;
         case 'hide':
             shelf.hide();
+            break;
+        case 'contents':
+            shelf.showContents(active);
             break;
         case 'near':
             shelf.setNear(active);

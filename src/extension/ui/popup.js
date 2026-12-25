@@ -159,7 +159,7 @@ export class Popup {
                 openQr: item => this._openQr(item),
                 openName: item => this._enterMode('tag', item, item.clip.tag),
                 openForm: item => this._openForm(item),
-                selectClip: id => this._refresh(id),
+                selectClip: id => this._refresh(id, 0, true),
             },
         });
 
@@ -368,8 +368,10 @@ export class Popup {
     }
 
     _setEmojiGroup(group) {
+        const step = this._tabBar.countGroups(this._emojiGroup, group);
         this._emojiGroup = group;
         this._refresh();
+        this._list.slideIn(Math.sign(step));
     }
 
     _onStoreChanged() {
@@ -385,7 +387,7 @@ export class Popup {
 
     // Contents
 
-    _refresh(selectedId = null, fallback = 0) {
+    _refresh(selectedId = null, fallback = 0, inPlace = false) {
         const items = this._findItems();
         const mode = this._mode;
         const query = mode === 'search' ? this._searchBox.text : '';
@@ -403,13 +405,13 @@ export class Popup {
         this._placeholder.visible = items.length === 0 && !['form', 'qr', 'confirm'].includes(mode);
         this._placeholder.text = this._getEmptyText();
 
-        this._list.setItems(items, {query, selectedId, fallback});
+        this._list.setItems(items, {query, selectedId, fallback, inPlace});
         this._list.actor.visible = items.length > 0;
         this._frame.fitContent();
     }
 
     _refreshInPlace() {
-        this._refresh(this._list.item?.clip?.id, Math.max(0, this._list.selected));
+        this._refresh(this._list.item?.clip?.id, Math.max(0, this._list.selected), true);
     }
 
     _findItems() {
@@ -502,7 +504,7 @@ export class Popup {
             this._preview.show(item, this._searchBox.text, this._showsDetails);
             this._frame.showCard(this._list.selectedY);
         } else {
-            this._frame.hideCard();
+            this._frame.hideCard(this._mode === 'search');
         }
     }
 

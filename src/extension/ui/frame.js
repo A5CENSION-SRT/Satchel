@@ -9,7 +9,7 @@ import St from 'gi://St';
 import {getIBusManager} from 'resource:///org/gnome/shell/misc/ibusManager.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {PAGE_TURN, SOFTLY} from './motion.js';
+import {PAGE_TURN, SOFTLY, moving, sliding} from '../platform/motion.js';
 import {placePopup} from './placement.js';
 
 // From stylesheet.css: padding and border on both sides of a panel.
@@ -17,6 +17,8 @@ export const PANEL_FRAME = 18;
 const SCROLL_LANE = 8;
 const PANEL_GAP = 8;
 const PAGE_SHIFT = 24;
+// How far the popup slides, away from the text cursor, while it appears.
+const RISE = 8;
 const CARD_WIDTH = 360;
 const MIN_CARD_WIDTH = 240;
 // How long the card stays when the selection moves on to a row without one. A
@@ -127,7 +129,7 @@ export class Frame {
     // measured correctly only when they are shown, as they have no style before.
     prepare(anchor) {
         if (!this.actor.visible)
-            this.actor.set({opacity: 80, translation_y: -8});
+            this.actor.opacity = 80;
         this.actor.show();
         this.card.hide();
         this._place = null;
@@ -150,6 +152,8 @@ export class Frame {
         // The words that an input method offers place themselves above the keyboard.
         Main.uiGroup.set_child_below_sibling(this.actor, Main.layoutManager.keyboardBox);
         this._takeGrab();
+        if (this.actor.translation_y === 0 && this.actor.opacity < 255)
+            this.actor.translation_y = this._rise;
         // If it was still closing, it turns around from where it is.
         this.actor.ease({opacity: 255, translation_y: 0, ...SOFTLY});
     }
@@ -165,7 +169,7 @@ export class Frame {
         Shell.util_set_hidden_from_pick(this.actor, true);
         this.actor.ease({
             opacity: 0,
-            translation_y: -8,
+            translation_y: this._rise,
             ...SOFTLY,
             onComplete: () => this.hide(),
         });
@@ -191,6 +195,12 @@ export class Frame {
         this._isLent = false;
         this._takeGrab();
         return true;
+    }
+
+    // Towards the text cursor, which can also be below the popup.
+    get _rise() {
+        const {y, height} = this._boxes.get(this.panel);
+        return sliding(y + height <= this._anchor.y ? RISE : -RISE);
     }
 
     _takeGrab() {
@@ -226,7 +236,7 @@ export class Frame {
         });
         this._lastPage = page;
         clip.add_child(page);
-        this._content.set({opacity: 0, translation_x: direction * PAGE_SHIFT});
+        this._content.set({opacity: 0, translation_x: direction * sliding(PAGE_SHIFT)});
         this._content.ease({opacity: 255, translation_x: 0, ...PAGE_TURN});
         page.ease({
             opacity: 0,
@@ -246,6 +256,7 @@ export class Frame {
     hide() {
         this._endPageTurn();
         this.actor.hide();
+        this.actor.translation_y = 0;
         this._onHidden();
     }
 
@@ -347,14 +358,14 @@ export class Frame {
         this._isCardLeaving = false;
     }
 
-    // Takes the card away, after a short time so that it does not flicker when
-    // the selection runs over rows with and without one.
-    hideCard() {
+    // Takes the card away. While the selection moves in the list, it waits a short
+    // time, not to flicker when that runs over rows with and without one.
+    hideCard(waits) {
         if (this.card.visible && !this._isCardLeaving) {
             this._isCardLeaving = true;
             this.card.ease({
                 opacity: 0,
-                delay: CARD_DELAY,
+                delay: waits ? CARD_DELAY : 0,
                 ...SOFTLY,
                 onComplete: () => this.card.hide(),
             });
@@ -367,7 +378,7 @@ export class Frame {
         if (this.isOpen && actor.visible && old) {
             // Moving to where it is going already would start all over again.
             if (Object.keys(box).some(key => box[key] !== old[key]))
-                actor.ease({...box, ...SOFTLY});
+                actor.ease({...box, ...moving(SOFTLY)});
             return;
         }
         for (const property of Object.keys(box))

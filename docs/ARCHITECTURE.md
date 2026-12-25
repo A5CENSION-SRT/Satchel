@@ -129,7 +129,7 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 | `keys.js`, `commands.js` | Which key does what; what can be done with a clip |
 | `quillForm.js`, `preview.js`, `qrView.js`, `confirmView.js` | The other views |
 | `images.js`, `roundedImage.js` | Load images; draw them with round corners |
-| `details.js`, `labels.js`, `motion.js`, `warmUp.js` | Texts about a clip, label helpers, shared animation, first drawing |
+| `details.js`, `labels.js`, `warmUp.js` | Texts about a clip, label helpers, first drawing |
 
 ### ui/indicator.js — `export const Indicator` (a `PanelMenu.Button`)
 - `new Indicator({settings, stack, onOpen, onCopyScreenText, onToggleShelf, openPrefs})`: menu with those entries, a private mode switch, a "Collect copies" switch and the stack count. The icon shows private mode.
@@ -143,6 +143,9 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 ### platform/shortcuts.js — `export class Shortcuts`
 - `new Shortcuts({settings, openPrefs, handlers})`, `handlers` being an object from settings key to function. Binds them, follows changes to the settings, and tells the user once when a shortcut is already taken.
 - Keys that IBus uses for its emoji picker are taken from it, noted in `ibus-keys` and given back when the shortcut changes or Satchel is turned off.
+
+### platform/motion.js
+- The times and the curve of all movements in the Shell, the same as GNOME's own menus and lists. `moving(motion)` and `sliding(distance)` leave out movement when the user prefers less of it, so that things only fade. `shelf/style.css` does the same for the shelf.
 
 ### platform/messages.js
 - `tell(title, body?)` shows a short notification. `createMessage(title, body)` and `show(message)` do it in two steps, for one with actions that stays in the list. All are under Satchel's name and logo. `clearMessages()` removes them.

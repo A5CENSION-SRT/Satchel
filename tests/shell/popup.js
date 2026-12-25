@@ -371,6 +371,56 @@ async function testListAndSearch(t) {
     popup.close();
 }
 
+// Rows slide to their new places when the list changes, and are all there after.
+async function testMoving(t) {
+    const {popup, store} = t;
+    const view = popup._list._view;
+    const actors = () => view.builtLines.map(({actor}) => actor);
+    const isAtRest = () => actors().every(actor =>
+        actor.visible && actor.opacity === 255 && actor.translation_y === 0);
+    const first = () => store.clips.find(({pinned}) => !pinned).id;
+    await t.open();
+    const id = first();
+    t.select(({clip}) => clip?.id === id);
+    store.remove(id);
+    check(actors().some(actor => actor.translation_y > 0), 'the rows below move up');
+    await sleep(300);
+    check(isAtRest(), 'and arrive');
+    popup._commands.undo();
+    check(actors().some(actor => actor.translation_y < 0) &&
+        actors().filter(({opacity}) => opacity < 255).length === 1, 'the restored row fades in');
+    await sleep(300);
+    check(isAtRest() && first() === id, 'and is there');
+    popup._commands.reorder(1);
+    popup._commands.reorder(1);
+    await sleep(300);
+    check(isAtRest(), 'moving twice ends well');
+
+    // Rows just below the view exist after moving in the list. A change sets them
+    // aside, and they are used again when they come into view.
+    popup._list.moveLines(1);
+    popup._list.moveLines(-1);
+    popup._commands.reorder(-1);
+    await sleep(300);
+    popup._list.moveLines(7);
+    await sleep(300);
+    check(isAtRest(), 'no row is left out when scrolling on');
+    popup.close();
+    await sleep(50);
+    await t.open();
+    check(isAtRest(), 'nothing is left of a movement at the next opening');
+
+    const settings = new Gio.Settings({schema_id: 'org.gnome.desktop.a11y.interface'});
+    settings.set_string('reduced-motion', 'reduce');
+    t.select(({clip}) => clip?.id === first());
+    popup._commands.reorder(1);
+    check(isAtRest(), 'nothing moves for someone who prefers less motion');
+    popup._setScope('clipboard');
+    check(popup._list.actor.translation_x === 0 && popup._list.actor.opacity < 255, 'but it still fades');
+    settings.reset('reduced-motion');
+    popup.close();
+}
+
 // Quill entries stay out of the way of the clips.
 async function testQuillLast(t) {
     const {popup} = t;
@@ -1170,7 +1220,7 @@ export function run() {
     return runTest(async () => {
         const context = await setUp();
         for (const test of [
-            testOpening, testAlignment, testListAndSearch, testQuillLast, testEmoji, testChoosing, testRealApp,
+            testOpening, testAlignment, testListAndSearch, testMoving, testQuillLast, testEmoji, testChoosing, testRealApp,
             testClipCommands, testConfirming, testMarking, testFiltersAndNotes, testQuill, testPreview, testManyClips, testSkimming, testSize,
             testQr, testSettings, testStyles, testIndicator, testDestroying,
         ]) {

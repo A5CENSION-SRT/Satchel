@@ -3,7 +3,7 @@
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
-import {SOFTLY} from './motion.js';
+import {SCROLLING, SOFTLY, moving} from '../platform/motion.js';
 
 // Lines that are kept above and below those in view.
 const MARGIN = 2;
@@ -15,11 +15,13 @@ const FADE = 16;
 //
 // `create(line)` returns an object with the `actor` of a line. `getSignature(line)`
 // returns a string: a line that exists is used again for one with the same
-// signature. `onPlaced(built, line)` follows in both cases.
+// signature. `onPlaced(built, line)` follows in both cases. `getKey(line)` says
+// which line of the contents before it is, if any.
 export class LineView {
-    constructor({create, getSignature, onPlaced}) {
+    constructor({create, getSignature, getKey, onPlaced}) {
         this._create = create;
         this._getSignature = getSignature;
+        this._getKey = getKey;
         this._onPlaced = onPlaced;
         this._lines = [];
         this._tops = [0];
@@ -27,6 +29,8 @@ export class LineView {
         this._built = new Map();
         // Signature -> lines of the contents before, until they are used again.
         this._spare = new Map();
+        // Key -> where a line was before, while lines move to new places.
+        this._oldTops = new Map();
         // Only lines in view are built at first, the margin follows in tidy().
         this._margin = 0;
         // This line exists even when it is out of view.
@@ -54,10 +58,19 @@ export class LineView {
     }
 
     // Lines are objects with a `height`. To be followed by reveal(), which builds
-    // what is in view.
-    setLines(lines) {
+    // what is in view. With `moves`, lines slide there from where they were.
+    setLines(lines, moves = false) {
         this._destroySpare();
         this._margin = 0;
+        this._oldTops.clear();
+        if (moves) {
+            this._lines.forEach((line, number) =>
+                this._oldTops.set(this._getKey(line), this._tops[number]));
+            // Some can still be on their way.
+            for (const [number, {actor}] of this._built) {
+                this._oldTops.set(this._getKey(this._lines[number]), actor.y + actor.translation_y);
+            }
+        }
         for (const built of this._built.values()) {
             const same = this._spare.get(built.signature);
             if (same)
@@ -87,7 +100,7 @@ export class LineView {
             this._margin = MARGIN;
         const goal = this._findGoal(number);
         if (goal !== this._goal && animate)
-            this._adjustment.ease(goal, SOFTLY);
+            this._adjustment.ease(goal, moving(SCROLLING));
         else if (goal !== this._goal)
             this._adjustment.value = goal;
         // Lines at the goal have to be there for the first frame.
@@ -113,6 +126,8 @@ export class LineView {
     hideSpare() {
         for (const same of this._spare.values())
             same.forEach(({actor}) => actor.hide());
+        // Lines that come into view later are where they belong.
+        this._oldTops.clear();
     }
 
     // Finishes what can wait until the lines are on the screen.
@@ -212,10 +227,32 @@ export class LineView {
             built.signature = signature;
             this._canvas.add_child(built.actor);
         }
-        built.actor.set_position(0, this._tops[number]);
+        const top = this._tops[number];
+        // It can come from the spare ones, which are hidden.
+        built.actor.show();
+        built.actor.set_position(0, top);
         built.actor.set_size(this._width, line.height);
+        this._moveFrom(this._oldTops.get(this._getKey(line)), built.actor, top);
         this._built.set(number, built);
         this._onPlaced(built, line);
+    }
+
+    // Lets a line slide from its old place, or fade in when it is new among others
+    // that do so.
+    _moveFrom(oldTop, actor, top) {
+        const isMoving = this._oldTops.size > 0;
+        actor.remove_transition('translation-y');
+        actor.translation_y = (oldTop ?? top) - top;
+        if (actor.translation_y !== 0)
+            actor.ease({translation_y: 0, ...moving(SOFTLY)});
+
+        if (isMoving && oldTop === undefined) {
+            actor.opacity = 0;
+            actor.ease({opacity: 255, ...SOFTLY});
+        } else if (!isMoving) {
+            actor.remove_transition('opacity');
+            actor.opacity = 255;
+        }
     }
 
     // The number of the line at a height, by halving.

@@ -2,10 +2,12 @@
 //
 // The shelf with the mouse: dragging in and out, and where it opens.
 
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
@@ -433,8 +435,39 @@ export function run() {
         global.stage.disconnect(paint);
         report('growth', positions.map(scale => scale.toFixed(2)), 'longest frame (ms)', longest);
         check(positions.length > 5, 'the tray grows out of the bar');
+
+        // One item changes the height, over several frames.
+        const heights = new Set();
+        const measure = global.stage.connect('after-paint', () =>
+            heights.add(tray().meta_window.get_frame_rect().height));
+        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, 'https://example.org/new');
+        await sleep(200);
+        input.press(Clutter.KEY_Control_L, Clutter.KEY_v);
+        await waitFor(() => count() === 1, 'the link');
+        await sleep(500);
+        report('heights', [...heights]);
+        check(heights.size > 4, 'it gets higher smoothly');
+        const settled = heights.size;
+        await sleep(400);
+        check(heights.size === settled, 'and stays as it is then');
+        global.stage.disconnect(measure);
         shelf.hide();
         await waitFor(() => !tray(), 'the tray to close');
+
+        const access = new Gio.Settings({schema_id: 'org.gnome.desktop.a11y.interface'});
+        access.set_string('reduced-motion', 'reduce');
+        shelf.show();
+        const looks = [];
+        await waitFor(() => {
+            const {opacity, scale_y: scale} = tray() ?? {};
+            if (opacity > 0)
+                looks.push(scale);
+            return trayShown();
+        }, 'the tray');
+        check(looks.every(scale => scale === 1), 'with less motion it only fades');
+        shelf.hide();
+        await waitFor(() => !tray(), 'the tray to close');
+        access.reset('reduced-motion');
 
         // Not on drag when switched off.
         onDrag = false;

@@ -1,3 +1,5 @@
+/* Movements take 200ms with the curve that libadwaita has for them. */
+
 /* TrayShape draws the background. */
 window.shelf,
 window.shelf:backdrop {
@@ -7,19 +9,21 @@ window.shelf:backdrop {
     outline: none;
 }
 
-/* The contents follow the tray, which is still growing at first. */
+/* The contents follow the tray, which is still growing at first, and are gone
+   before it has shrunk. */
 .shelf .content {
     opacity: 0;
+    transition: opacity 80ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 .shelf.shown .content {
     opacity: 1;
-    transition: opacity 180ms ease-out 80ms;
+    transition: opacity 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94) 80ms;
 }
 
 .shelf .items {
     margin: 8px 24px 14px;
-    transition: opacity 200ms ease;
+    transition: opacity 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 /* The hint below shows this instead. */
@@ -34,11 +38,11 @@ window.shelf:backdrop {
     padding: 12px;
     border: 2px dashed alpha(currentColor, 0.2);
     border-radius: 34px;
-    transition: 200ms ease;
+    transition: 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 .shelf .hint .icon {
-    transition: transform 200ms ease;
+    transition: transform 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 .shelf .near .hint {
@@ -79,7 +83,7 @@ window.shelf:backdrop {
 
 .shelf .filled .hint > box {
     opacity: 0;
-    transition: opacity 200ms ease;
+    transition: opacity 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 .shelf .filled.over .hint > box {
@@ -94,6 +98,7 @@ window.shelf:backdrop {
     padding: 4px 12px 4px 8px;
     border-radius: 99px;
     background-color: alpha(currentColor, 0.08);
+    transition: background-color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 .shelf .handle:hover {
@@ -103,6 +108,19 @@ window.shelf:backdrop {
 .shelf .tile {
     padding: 8px 6px;
     border-radius: 12px;
+    transition: background-color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+/* Dropped or pasted while the shelf is open. */
+.shelf .tile.new {
+    animation: appear 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+@keyframes appear {
+    from {
+        opacity: 0;
+        transform: scale(0.85);
+    }
 }
 
 .shelf .tile:hover {
@@ -136,7 +154,7 @@ window.shelf:backdrop {
     color: var(--accent-fg-color);
     background-color: var(--accent-bg-color);
     opacity: 0;
-    transition: opacity 120ms;
+    transition: opacity 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 .shelf .tile:selected .check {
@@ -156,7 +174,7 @@ window.shelf:backdrop {
     min-height: 22px;
     padding: 0;
     opacity: 0;
-    transition: opacity 120ms;
+    transition: opacity 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
 }
 
 .shelf .remove image {
@@ -165,4 +183,15 @@ window.shelf:backdrop {
 
 .shelf .tile:hover .remove {
     opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .shelf .near .hint .arrow,
+    .shelf .tile.new {
+        animation: none;
+    }
+
+    .shelf .over .hint .icon {
+        transform: none;
+    }
 }

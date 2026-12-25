@@ -6,8 +6,8 @@ import St from 'gi://St';
 
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {SOFTLY, sliding} from '../platform/motion.js';
 import {LineView} from './lineView.js';
-import {SOFTLY} from './motion.js';
 import {
     createHeading, createLine, createSample, getSignature, showsWholeClip,
 } from './rows.js';
@@ -32,6 +32,7 @@ export class ResultList {
         this._view = new LineView({
             create: line => this._createLine(line),
             getSignature: line => line.heading ?? getSignature(line, this._options),
+            getKey: ({items: [item]}) => item?.clip?.id,
             onPlaced: (built, line) => this._onPlaced(built, line),
         });
         this.actor = this._view.actor;
@@ -137,8 +138,9 @@ export class ResultList {
         return built?.cells[index - built.first];
     }
 
-    // Selects the clip with the given id, or else the item at `fallback`.
-    setItems(items, {query = '', selectedId = null, fallback = 0} = {}) {
+    // Selects the clip with the given id, or else the item at `fallback`. With
+    // `inPlace`, clips that were in the list before move to their new places.
+    setItems(items, {query = '', selectedId = null, fallback = 0, inPlace = false} = {}) {
         const {scale_factor: scale} = St.ThemeContext.get_for_stage(global.stage);
         this._view.setSize(this._width * scale, this._height * scale);
         this._measureHeights(scale);
@@ -149,7 +151,7 @@ export class ResultList {
         this._lines.forEach(({first, items: inLine}, number) => {
             inLine.forEach((_item, column) => (this._lineOfItem[first + column] = number));
         });
-        this._view.setLines(this._lines);
+        this._view.setLines(this._lines, inPlace);
 
         const index = selectedId ? items.findIndex(({clip}) => clip?.id === selectedId) : -1;
         const target = index < 0 ? Math.min(fallback, items.length - 1) : index;
@@ -193,7 +195,7 @@ export class ResultList {
     slideIn(direction) {
         const isMoving = this.actor.get_transition('translation-x') !== null;
         if (!isMoving)
-            this.actor.set({opacity: 100, translation_x: direction * SLIDE_DISTANCE});
+            this.actor.set({opacity: 100, translation_x: direction * sliding(SLIDE_DISTANCE)});
         this.actor.ease({opacity: 255, translation_x: 0, ...SOFTLY});
     }
 

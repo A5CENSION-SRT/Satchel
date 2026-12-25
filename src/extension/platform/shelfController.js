@@ -13,6 +13,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import {tell} from './messages.js';
+import {prefersLessMotion} from './motion.js';
 
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
 Gio._promisify(Gio.OutputStream.prototype, 'write_all_async');
@@ -539,8 +540,7 @@ export class ShelfController {
                 this._openId = 0;
             }
             actor.set_pivot_point(0.5, 0);
-            actor.set_scale(START_WIDTH, 0);
-            actor.opacity = 255;
+            actor.set(this._getClosedLook());
             if (this._isOpen)
                 this._grow();
             else
@@ -576,13 +576,22 @@ export class ShelfController {
             window.focus(global.get_current_time());
     }
 
-    // The tray grows out of the bar, and goes back into it.
+    // The tray grows out of the bar, and goes back into it. With less motion it
+    // fades.
+    _getClosedLook() {
+        return prefersLessMotion()
+            ? {scale_x: 1, scale_y: 1, opacity: 0} : {scale_x: START_WIDTH, scale_y: 0, opacity: 255};
+    }
+
+    // What is on it would be squashed on the way, so it fades in and out itself.
     _grow() {
+        this._send({cmd: 'contents', active: true});
         this._centre();
         this._takeFocus();
         this._window.get_compositor_private().ease({
             scale_x: 1,
             scale_y: 1,
+            opacity: 255,
             duration: GROW_TIME,
             mode: Clutter.AnimationMode.EASE_OUT_QUINT,
         });
@@ -590,11 +599,12 @@ export class ShelfController {
 
     _shrink() {
         const window = this._window;
+        this._send({cmd: 'contents', active: false});
         window.get_compositor_private().ease({
-            scale_x: START_WIDTH,
-            scale_y: 0,
+            ...this._getClosedLook(),
             duration: SHRINK_TIME,
-            mode: Clutter.AnimationMode.EASE_IN_CUBIC,
+            // As for the Shell's keyboard and dash, which leave the screen as well.
+            mode: Clutter.AnimationMode.EASE_IN_QUAD,
             onComplete: () => {
                 if (this._window !== window || this._isOpen)
                     return;

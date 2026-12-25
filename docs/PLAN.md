@@ -17,7 +17,9 @@
 - With "Paste directly" turned off in settings, choosing an item only copies it.
 - Choosing an item closes the popup and pastes at the text cursor straight away. Without a place to paste, the item is copied and a brief "Copied" says so, as it does for Ctrl+C.
 - Ctrl++ and Ctrl+- make the popup bigger and smaller, Ctrl+0 restores the default size, and Ctrl with the mouse wheel does the same. The size is remembered.
-- Changes of size, tab and selection are animated softly, in 150 ms at most. Another page, such as the actions, slides in over 180 ms while the last one fades. None of it delays typing or pasting. With animations turned off in the system, everything changes at once.
+- Everything moves with the curve and the times of GNOME's own menus and lists: 150 ms for what appears, disappears or changes its size, 100 ms for scrolling. Another page, such as the actions, slides in over 200 ms while the last one fades. None of it delays typing or pasting.
+- Rows slide to their new places when a clip is removed, restored or moved. The shelf changes its height smoothly.
+- With GNOME's setting for reduced motion, things fade instead of moving. With animations turned off in the system, everything changes at once.
 - With Blur my Shell installed, the popup takes on its blur for menus, with the user's own pipeline. Text stays readable over any window. A setting turns this off for Satchel.
 - Everything lines up on the same left and right edges, with or without a scroll bar. The popup is only as tall as its content needs.
 - An exact Quill name always ranks first.
