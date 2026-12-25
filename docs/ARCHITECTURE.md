@@ -16,6 +16,7 @@ drag signals -> ShelfController -> shelf/shelf.js (separate GTK 4 process)
 - IBus takes Super+. for its own emoji picker while a text field has focus. Changing `hotkey` in `org.freedesktop.ibus.panel.emoji` frees it at once.
 - GJS can't implement `Meta.SelectionSource.read_async()`, so a clip goes back on the clipboard in one format, offered under several names.
 - Blur my Shell blurs any actor with the style class `popup-menu-content` below a direct child of `Main.uiGroup`, removes its background and adds `bms-popup-blurred` to it. The class `bms-popup-blur-skip` opts out, `bms-popup-blur-target` opts in.
+- GdkPixbuf's `*_async` loaders block the main loop for 200 to 370 ms with a 4K PNG; `get_file_info_async()` only reads the size. `St.TextureCache.load_file_async()` does not block, but never reports an unreadable file.
 - When an app exits, Mutter puts its text back on the clipboard without a password manager's secret mark.
 - Call `launcher.close()` after `Meta.WaylandClient.new_subprocess()`, or the window of a stopped client stays on screen.
 - GNOME Shell 50 depends on GnomeQR (`gi://GnomeQR`), whose `generate_qr_code_async()` makes QR codes off the main thread. Its error message repeats the text, so it must not be logged or shown.
