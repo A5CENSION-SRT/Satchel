@@ -43,10 +43,7 @@ export class ShelfItems {
     async addImage(stream, mime) {
         const extension = mime.split('/')[1].replace('jpeg', 'jpg');
         const name = GLib.DateTime.new_now_local().format('Image %Y-%m-%d %H.%M.%S');
-        const file = Gio.File.new_for_path(
-            GLib.build_filenamev([this._imageDir, `${name}.${extension}`]));
-        const output = await file.create_async(
-            Gio.FileCreateFlags.PRIVATE, GLib.PRIORITY_DEFAULT, null);
+        const [file, output] = await this._createImage(name, extension);
         try {
             await output.splice_async(stream,
                 Gio.OutputStreamSpliceFlags.CLOSE_SOURCE | Gio.OutputStreamSpliceFlags.CLOSE_TARGET,
@@ -58,15 +55,25 @@ export class ShelfItems {
         this.add([file.get_uri()]);
     }
 
-    remove(uri) {
-        this.uris = this.uris.filter(other => other !== uri);
-        this._deleteImage(uri);
-        this._save();
+    // Images that arrive in the same second are numbered.
+    async _createImage(name, extension) {
+        for (let n = 1; ; n++) {
+            const suffix = n > 1 ? ` (${n})` : '';
+            const file = Gio.File.new_for_path(
+                GLib.build_filenamev([this._imageDir, `${name}${suffix}.${extension}`]));
+            try {
+                return [file, await file.create_async(
+                    Gio.FileCreateFlags.PRIVATE, GLib.PRIORITY_DEFAULT, null)];
+            } catch (e) {
+                if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
+                    throw e;
+            }
+        }
     }
 
-    clear() {
-        this.uris.forEach(uri => this._deleteImage(uri));
-        this.uris = [];
+    remove(uris) {
+        this.uris = this.uris.filter(uri => !uris.includes(uri));
+        uris.forEach(uri => this._deleteImage(uri));
         this._save();
     }
 

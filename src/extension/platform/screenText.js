@@ -11,8 +11,7 @@ Gio._promisify(Gio.Subprocess.prototype, 'communicate_async');
 Gio._promisify(Shell.Screenshot.prototype, 'screenshot_area');
 
 const ENLARGE_SCRIPT = GLib.build_filenamev([
-    GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]),
-    '..', 'shelf', 'enlarge.js',
+    GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]), 'enlarge.js',
 ]);
 // Tesseract expects print resolution; text on screen is about a third of that.
 const ENLARGE = 3;

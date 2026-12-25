@@ -2,7 +2,7 @@
 //
 // Scales the PNG on stdin to the given width and height and writes it to
 // stdout. GdkPixbuf's "async" loader decodes and scales on the main thread, so
-// platform/screenText.js runs this as a process to keep the Shell responsive.
+// screenText.js runs this as a process to keep the Shell responsive.
 
 import GdkPixbuf from 'gi://GdkPixbuf';
 import GioUnix from 'gi://GioUnix';

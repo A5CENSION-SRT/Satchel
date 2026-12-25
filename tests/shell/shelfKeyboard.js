@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The shelf from the keyboard, and its helper process: when it stops, crashes
+// or can't run.
+
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import {check, runTest, sleep, waitFor} from './harness.js';
+import {createExtensionDir, createShelfScene, getMargins, screenshot} from './shelfUtils.js';
+
+export function run() {
+    return runTest(async () => {
+        const extensionPath = createExtensionDir();
+        const {ShelfController} = await import(`file://${extensionPath}/platform/shelfController.js`);
+        const {
+            home, uri, picture, target, input, moveTo, drag, press,
+            tray, trayShown, count, readList, writeList,
+        } = await createShelfScene();
+
+        const settings = {get_boolean: () => true};
+        let shelf = new ShelfController({extensionPath, settings});
+        const close = async () => {
+            shelf.hide();
+            await waitFor(() => !tray(), 'the tray to close');
+        };
+        const restart = async uris => {
+            shelf.destroy();
+            await waitFor(() => !tray(), 'the tray to close');
+            writeList(uris);
+            shelf = new ShelfController({extensionPath, settings});
+            shelf.toggle();
+            await waitFor(trayShown, 'the tray');
+            await sleep(300);
+        };
+
+        const names = Array.from({length: 6}, (_, i) => `Key ${i}.txt`);
+        names.forEach(name => GLib.file_set_contents(`${home}/${name}`, name));
+        const has = (...numbers) => JSON.stringify(readList()) ===
+            JSON.stringify(numbers.map(n => uri(names[n])));
+
+        // Stands in for a text editor.
+        const opened = `${home}/opened`;
+        const apps = `${GLib.get_user_data_dir()}/applications`;
+        GLib.mkdir_with_parents(apps, 0o700);
+        GLib.file_set_contents(`${home}/open.sh`, `#!/bin/sh\necho "$@" >> "${opened}"\n`);
+        GLib.chmod(`${home}/open.sh`, 0o700);
+        GLib.file_set_contents(`${apps}/open.desktop`,
+            `[Desktop Entry]\nType=Application\nName=Open\nExec=${home}/open.sh %U\n`);
+        GLib.file_set_contents(`${GLib.get_user_config_dir()}/mimeapps.list`,
+            '[Default Applications]\ntext/plain=open.desktop\n');
+
+        target.activate(global.get_current_time());
+        await waitFor(() => target.has_focus(), 'the target to have focus');
+        await restart(names.map(uri));
+        check(tray().meta_window.has_focus(), 'the shortcut gives the tray the keyboard');
+
+        await press('Return');
+        await waitFor(() => GLib.file_test(opened, GLib.FileTest.EXISTS), 'a file to be opened');
+        await sleep(100);
+        check(new TextDecoder().decode(GLib.file_get_contents(opened)[1]) === `${home}/${names[0]}\n`,
+            'Enter opens the focused item');
+        for (const key of ['Right', 'space', 'Right', 'Right', 'space'])
+            await press(key);
+        await screenshot('keyboard');
+        await press('Delete');
+        check(has(0, 2, 4, 5), 'arrows move and Space selects several, which Delete removes');
+        await press('Delete');
+        check(has(0, 2, 5), 'the next item has the focus after that');
+
+        await press('Control_L', 'a');
+        await sleep(300);
+        const {x, y, width} = tray().meta_window.get_frame_rect();
+        const [left, right] = await getMargins(x + 2, y + 100, width - 4, 1);
+        check(left > 0 && Math.abs(left - right) <= 1, `the items are centred (${left} and ${right})`);
+        await press('Control_L', 'c');
+        await screenshot('copied');
+        await press('Delete');
+        check(has(), 'Ctrl+A selects everything');
+        await press('Control_L', 'v');
+        await waitFor(() => count() === 3, 'the copied files');
+        check(has(0, 2, 5), 'Ctrl+C and Ctrl+V copy files');
+        await press('Delete');
+        check(has(0, 2), 'and the last one has the focus');
+
+        const copy = (mime, bytes) => global.display.get_selection().set_owner(
+            Meta.SelectionType.SELECTION_CLIPBOARD,
+            Meta.SelectionSourceMemory.new(mime, new GLib.Bytes(bytes)));
+        copy('image/png', GLib.file_get_contents(picture)[1]);
+        await press('Control_L', 'v');
+        await press('Control_L', 'v');
+        await waitFor(() => count() === 4, 'two images');
+        check(true, 'images added in the same second are both kept');
+        copy('text/plain;charset=utf-8', new TextEncoder().encode('https://example.org/copied'));
+        await press('Control_L', 'v');
+        await waitFor(() => readList().at(-1) === 'https://example.org/copied', 'the link');
+        check(true, 'a copied link can be added');
+
+        await press('Escape');
+        check(target.has_focus(), 'Esc gives the focus back at once');
+        await waitFor(() => !tray(), 'the tray to close');
+
+        // The shortcut, pressed while something is dragged.
+        await drag(0);
+        shelf.toggle();
+        await waitFor(trayShown, 'the tray');
+        check(!tray().meta_window.has_focus(), 'it takes no focus during a drag');
+        input.button(false);
+        await restart([]);
+        await close();
+
+        // Stopping when it is not needed.
+        shelf.destroy();
+        writeList([uri('Key 0.txt')]);
+        shelf = new ShelfController({extensionPath, settings, idleTime: 400});
+        for (let i = 0; i < 3; i++) {
+            shelf.toggle();
+            await waitFor(trayShown, 'the tray');
+            await sleep(600);
+            check(shelf._helper && trayShown(), 'the helper runs while the tray is open');
+            await close();
+            await waitFor(() => !shelf._helper, 'the helper to stop');
+        }
+        check(count() === 1, 'a helper that is not used stops, and the badge stays');
+        await drag(0);
+        await sleep(600);
+        check(shelf._helper, 'it is kept during a drag');
+        input.button(false);
+        await waitFor(() => !shelf._helper, 'the helper to stop');
+
+        shelf.toggle();
+        await waitFor(trayShown, 'the tray');
+        await press('Control_L', 'c');
+        await close();
+        await sleep(600);
+        check(shelf._helper, 'it is kept while the clipboard holds its items');
+        global.display.get_selection().set_owner(Meta.SelectionType.SELECTION_CLIPBOARD,
+            Meta.SelectionSourceMemory.new('text/plain', new GLib.Bytes([65])));
+        await waitFor(() => !shelf._helper, 'the helper to stop');
+        check(shelf._crashes === 0, 'none of this counts as a crash');
+        shelf.destroy();
+
+        shelf = new ShelfController({extensionPath, settings});
+        shelf.toggle();
+        await waitFor(trayShown, 'the tray');
+        // A crash allows one restart.
+        shelf._helper.process.force_exit();
+        await waitFor(() => !shelf._helper, 'the crash to be noticed');
+        shelf.toggle();
+        await waitFor(trayShown, 'the tray after a crash');
+        check(true, 'the helper restarts once');
+        shelf._helper.process.force_exit();
+        await waitFor(() => !shelf._helper && !tray(), 'the second crash to be noticed');
+        shelf.toggle();
+        await sleep(300);
+        check(!shelf._helper, 'but not twice');
+        shelf.destroy();
+
+        // Helpers that can't run.
+        const messages = [];
+        Main.messageTray.getSources().forEach(source => source.destroy());
+        const id = Main.messageTray.connect('source-added', (_tray, added) =>
+            added.connect('notification-added', (_source, {title}) => messages.push(title)));
+        const programs = {
+            fails: 'import System from "system"; System.exit(1);',
+            hangs: 'import GLib from "gi://GLib"; new GLib.MainLoop(null, false).run();',
+        };
+        for (const [name, program] of Object.entries(programs)) {
+            const path = `${home}/${name}`;
+            GLib.mkdir_with_parents(`${path}/shelf`, 0o700);
+            GLib.file_set_contents(`${path}/shelf/shelf.js`, program);
+            shelf = new ShelfController({extensionPath: path, settings});
+            messages.length = 0;
+            await drag(0);
+            await moveTo(500, 60);
+            await sleep(500);
+            await moveTo(500, 600);
+            input.button(false);
+            await sleep(300);
+            check(messages.length === 0 && !tray(), `a helper that ${name} is not reported during a drag`);
+
+            shelf.show();
+            // Skips the wait for a window.
+            if (shelf._openId)
+                GLib.MainContext.default().find_source_by_id(shelf._openId).set_ready_time(0);
+            await waitFor(() => messages.length === 1, 'the message');
+            shelf.toggle();
+            shelf.show();
+            await sleep(300);
+            check(messages.length === 1 && !shelf._helper && !shelf._isOpen,
+                `a helper that ${name} is reported once when the shelf is asked for`);
+            shelf.destroy();
+        }
+        Main.messageTray.disconnect(id);
+
+        // destroy() at bad moments.
+        for (const delay of [0, 30, 250, 500]) {
+            shelf = new ShelfController({extensionPath, settings});
+            shelf.toggle();
+            await sleep(delay);
+            const {process: helper} = shelf._helper;
+            shelf.destroy();
+            await waitFor(() => !helper.get_identifier() && !tray(), 'the helper to stop');
+        }
+        shelf = new ShelfController({extensionPath, settings});
+        await drag(0);
+        await moveTo(500, 60);
+        shelf.destroy();
+        await moveTo(500, 80);
+        input.button(false);
+        await sleep(300);
+        check(!tray(), 'destroy() while starting and while dragging');
+    });
+}

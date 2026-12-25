@@ -1,25 +1,78 @@
 window.shelf {
-    border-radius: 0 0 18px 18px;
+    border-radius: 0 0 24px 24px;
 }
 
-.shelf .content {
-    padding: 12px;
-    transition: background-color 150ms;
+.shelf .items {
+    margin: 12px;
+    transition: opacity 200ms ease;
 }
 
-.shelf .content.drop-target {
-    background-color: alpha(var(--accent-bg-color), 0.15);
+/* The hint below shows this instead. */
+.shelf .content:drop(active) {
+    box-shadow: none;
 }
 
-.shelf .empty {
-    border: 2px dashed alpha(currentColor, 0.25);
+/* The hint: calm, lit while a drag is near, stronger while it is over. */
+
+.shelf .hint {
+    margin: 12px;
+    padding: 20px;
+    border: 2px dashed alpha(currentColor, 0.2);
     border-radius: 12px;
-    padding: 24px;
+    transition: 200ms ease;
 }
 
-.shelf .drop-target .empty {
+.shelf .hint .icon {
+    transition: transform 200ms ease;
+}
+
+.shelf .near .hint {
     border-color: var(--accent-color);
     color: var(--accent-color);
+    background-color: alpha(var(--accent-bg-color), 0.08);
+}
+
+.shelf .near .hint .arrow {
+    animation: arrow 700ms ease-in-out infinite alternate;
+}
+
+.shelf .over .hint {
+    border-style: solid;
+    background-color: alpha(var(--accent-bg-color), 0.2);
+}
+
+.shelf .over .hint .icon {
+    transform: scale(1.15);
+}
+
+@keyframes arrow {
+    from { transform: translateY(-3px); }
+    to { transform: translateY(4px); }
+}
+
+/* With items on the shelf only the outline lights up, until the drag is over. */
+
+.shelf .filled .hint {
+    margin: 5px;
+    border-radius: 19px;
+    opacity: 0;
+}
+
+.shelf .filled.near .hint {
+    opacity: 1;
+}
+
+.shelf .filled .hint > box {
+    opacity: 0;
+    transition: opacity 200ms ease;
+}
+
+.shelf .filled.over .hint > box {
+    opacity: 1;
+}
+
+.shelf .filled.over .items {
+    opacity: 0.15;
 }
 
 .shelf .handle {
@@ -39,6 +92,16 @@ window.shelf {
 
 .shelf .tile:hover {
     background-color: alpha(currentColor, 0.07);
+}
+
+.shelf .tile:selected {
+    background-color: alpha(var(--accent-bg-color), 0.25);
+}
+
+/* :focus-visible would fade after a few seconds. */
+.shelf:not(:backdrop) .tile:focus {
+    outline: 2px solid var(--accent-color);
+    outline-offset: -2px;
 }
 
 .shelf .tile.missing image,

@@ -8,6 +8,7 @@
 #
 # The Shell gets its own D-Bus session, runtime directory, settings and data
 # directories, so nothing here can reach the running desktop.
+# SATCHEL_MONITORS can list several monitors, such as "1280x720 1920x1080".
 set -eu
 
 script=$(realpath "$1")
@@ -24,6 +25,11 @@ cleanup() {
     echo "run.sh: could not remove $root" >&2
 }
 trap cleanup EXIT INT TERM
+
+monitors=
+for size in ${SATCHEL_MONITORS:-1280x720}; do
+    monitors="$monitors --virtual-monitor $size"
+done
 
 mkdir -p "$root/config/glib-2.0/settings" "$root/data/gnome-shell/extensions" \
     "$root/cache" "$root/state" "$root/home"
@@ -67,7 +73,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u GNOME_SETUP_DIS
     MUTTER_WM_CLASS_FILTER="${SATCHEL_WM_CLASSES:-Gnome-shell-perf-helper}" \
     timeout --kill-after=5 "${SATCHEL_TEST_TIMEOUT:-60}" \
     dbus-run-session -- sh -c 'DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS exec "$@"' sh \
-        gnome-shell --headless --virtual-monitor 1280x720 \
+        gnome-shell --headless $monitors \
         --wayland-display satchel-test --no-x11 --automation-script "$script" > "$root/log" 2>&1 || true
 
 # The Shell exits cleanly even when a test failed, so go by its output.

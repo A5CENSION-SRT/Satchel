@@ -2,8 +2,6 @@
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import Meta from 'gi://Meta';
-import Shell from 'gi://Shell';
 
 import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -12,11 +10,12 @@ import {applyAction} from './lib/actions.js';
 import {EmojiIndex} from './lib/emoji.js';
 import {PasteStack} from './lib/pasteStack.js';
 import {Store} from './lib/store.js';
-import {getAnchor} from './platform/caret.js';
+import {Caret} from './platform/caret.js';
 import {ClipboardMonitor} from './platform/clipboardMonitor.js';
 import {Paster} from './platform/paster.js';
 import {ScreenText} from './platform/screenText.js';
 import {ShelfController} from './platform/shelfController.js';
+import {Shortcuts} from './platform/shortcuts.js';
 import {Service} from './service.js';
 import {Indicator} from './ui/indicator.js';
 import {Popup} from './ui/popup.js';
@@ -44,6 +43,7 @@ export default class SatchelExtension extends Extension {
         this._service = new Service({store: this._store});
         this._paster = null;
         this._monitor = null;
+        this._caret = new Caret();
 
         this._screenText = new ScreenText({
             getLanguage: () => this._settings.get_string('ocr-language'),
@@ -67,36 +67,38 @@ export default class SatchelExtension extends Extension {
         this._indicator = new Indicator({
             settings: this._settings,
             stack: this._stack,
-            onOpen: () => this._popup.open('clipboard', getAnchor()),
+            onOpen: () => this._popup.open('clipboard', this._caret.getAnchor()),
             onCopyScreenText: () => this._run(this._copyScreenText()),
             onToggleShelf: () => this._shelf.toggle(),
             openPrefs: () => this.openPreferences(),
         });
         Main.panel.addToStatusArea(this.uuid, this._indicator);
 
-        this._bind('open-clipboard', () => this._togglePopup('clipboard'));
-        this._bind('open-picker', () => this._togglePopup('quill'));
-        this._bind('copy-screen-text', () => {
-            this._popup.close();
-            this._run(this._copyScreenText());
+        this._shortcuts = new Shortcuts({
+            settings: this._settings,
+            openPrefs: () => this.openPreferences(),
+            handlers: {
+                'open-clipboard': () => this._togglePopup('clipboard'),
+                'open-picker': () => this._togglePopup('quill'),
+                'copy-screen-text': () => {
+                    this._popup.close();
+                    this._run(this._copyScreenText());
+                },
+                'paste-next': () => {
+                    this._popup.close();
+                    this._run(this._pasteNext());
+                },
+                'toggle-shelf': () => this._shelf.toggle(),
+            },
         });
-        this._bind('paste-next', () => {
-            this._popup.close();
-            this._run(this._pasteNext());
-        });
-        this._bind('toggle-shelf', () => this._shelf.toggle());
 
         this._run(this._start());
     }
 
     disable() {
-        for (const name of this._bindings)
-            Main.wm.removeKeybinding(name);
-        this._bindings = null;
-
         this._settings.disconnectObject(this);
         for (const part of [
-            '_indicator', '_popup', '_shelf', '_screenText',
+            '_shortcuts', '_indicator', '_popup', '_caret', '_shelf', '_screenText',
             '_paster', '_monitor', '_service', '_store',
         ]) {
             this[part]?.destroy();
@@ -129,18 +131,11 @@ export default class SatchelExtension extends Extension {
         this._paster = new Paster({monitor: this._monitor});
     }
 
-    _bind(name, handler) {
-        this._bindings ??= [];
-        this._bindings.push(name);
-        Main.wm.addKeybinding(name, this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-            Shell.ActionMode.NORMAL | Shell.ActionMode.POPUP, handler);
-    }
-
     _togglePopup(first) {
         if (this._popup.isOpen)
             this._popup.close();
         else
-            this._popup.open(first, getAnchor());
+            this._popup.open(first, this._caret.getAnchor());
     }
 
     // Failures of background work are reported once here.

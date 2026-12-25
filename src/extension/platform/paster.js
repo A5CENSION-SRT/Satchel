@@ -40,9 +40,10 @@ const MAX_COMMIT_BYTES = 2000;
 // Linux key code of the key that is V on a QWERTY keyboard.
 const KEY_V = 47;
 
-const POLL_MS = 10;
-const SHELL_FOCUS_TIMEOUT_MS = 1000;
-const TEXT_FOCUS_TIMEOUT_MS = 100;
+const POLL_MS = 5;
+const GRAB_TIMEOUT_MS = 1000;
+// Apps take 5 ms to report a focused text field. Some never do.
+const TEXT_FOCUS_TIMEOUT_MS = 50;
 const MODIFIER_TIMEOUT_MS = 3000;
 // Time for the app to read the clipboard before the next paste replaces it.
 const SETTLE_MS = 100;
@@ -79,6 +80,7 @@ export class Paster {
     }
 
     // One paste at a time, so that quick pastes from the stack keep their order.
+    // Resolves to whether the clip was pasted, and not only put on the clipboard.
     paste(clip) {
         const result = this._queue.then(() => this._paste(clip));
         this._queue = result.catch(() => {});
@@ -87,7 +89,7 @@ export class Paster {
 
     async _paste({text, formats = [], plain = false, clipboardOnly = false}) {
         if (this._destroyed)
-            return;
+            return false;
 
         const onlyText = formats.every(({mime}) => mime.startsWith('text/plain'));
         const asText = onlyText || (plain && text);
@@ -96,24 +98,25 @@ export class Paster {
             ? [{mime: 'text/plain;charset=utf-8', bytes: new GLib.Bytes(bytes)}]
             : formats);
         if (clipboardOnly)
-            return;
+            return false;
 
-        // The popup's grab ends a moment after it closes.
-        if (!await this._waitUntil(() => !global.stage.get_key_focus() &&
-            global.display.focus_window, SHELL_FOCUS_TIMEOUT_MS))
-            return;
+        // The popup's grab can end a moment after it closes.
+        if (!await this._waitUntil(() => !global.stage.get_key_focus(), GRAB_TIMEOUT_MS) ||
+            !global.display.focus_window)
+            return false;
 
-        // Apps without text input support never get here; they are sent keys.
+        // Without a reported text field the app is sent keys. It may have one
+        // all the same, or take a paste without one, like a file manager.
         const hasTextFocus = await this._waitUntil(
             () => Main.inputMethod.currentFocus, TEXT_FOCUS_TIMEOUT_MS);
         if (this._destroyed)
-            return;
+            return false;
 
         const singleLine = !/[\x00-\x1f\x7f\u0085\u2028\u2029]/.test(text);
         if (hasTextFocus && asText && singleLine && bytes.length <= MAX_COMMIT_BYTES &&
             !isPasswordField()) {
             Main.inputMethod.commit(text);
-            return;
+            return true;
         }
 
         // Super or Shift can still be down from the shortcut that led here, and
@@ -121,14 +124,15 @@ export class Paster {
         // release another keyboard's keys.
         if (!await this._waitUntil(
             () => (global.get_pointer()[2] & HELD_MODIFIERS) === 0, MODIFIER_TIMEOUT_MS))
-            return;
+            return false;
 
         const window = global.display.focus_window;
         if (!window || global.stage.get_key_focus())
-            return;
+            return false;
 
         this._pressPasteKeys(isTerminal(window));
         await this._sleep(SETTLE_MS);
+        return true;
     }
 
     _pressPasteKeys(withShift) {

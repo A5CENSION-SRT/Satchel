@@ -7,31 +7,59 @@ function contains(outer, x, y) {
         y >= outer.y && y <= outer.y + outer.height;
 }
 
-// The caret follows typing and clicks. After InputMethod.commit() GTK reports
-// the position from before the commit, until the next key press.
-function getCaret() {
-    const rect = Main.inputMethod._cursorRect;
-    const window = global.display.focus_window;
-    // The rect outlives the text field it belongs to, and a focused Shell
-    // entry replaces it.
-    if (!rect || !(rect.height > 0) || !window || !Main.inputMethod.currentFocus ||
-        global.stage.get_key_focus())
-        return null;
+// Knows where the caret of the focused app is. It follows typing and clicks.
+// After InputMethod.commit() GTK reports the position from before the commit,
+// until the next key press.
+export class Caret {
+    constructor() {
+        this._window = null;
+        this._rect = null;
+        Main.inputMethod.connectObject('cursor-location-changed',
+            (_inputMethod, rect) => this._onChanged(rect), this);
+    }
 
-    const middle = rect.y + rect.height / 2;
-    if (!contains(window.get_frame_rect(), rect.x, middle) ||
-        !Main.layoutManager.monitors.some(monitor => contains(monitor, rect.x, middle)))
-        return null;
+    destroy() {
+        Main.inputMethod.disconnectObject(this);
+        this._window = null;
+    }
 
-    return {
-        x: Math.round(rect.x),
-        y: Math.round(rect.y),
-        width: Math.round(rect.width),
-        height: Math.round(rect.height),
-    };
-}
+    // The caret, or the pointer when the app does not report a caret.
+    getAnchor() {
+        const [x, y] = global.get_pointer();
+        return this._getCaret() ?? {x, y, width: 0, height: 0};
+    }
 
-export function getAnchor() {
-    const [x, y] = global.get_pointer();
-    return getCaret() ?? {x, y, width: 0, height: 0};
+    _onChanged(rect) {
+        // The text fields of the Shell report their caret here too.
+        if (global.stage.get_key_focus())
+            return;
+        this._window = global.display.focus_window;
+        // Kept relative to the window, because an app does not report it again
+        // when its window is moved, tiled or maximized.
+        const frame = this._window?.get_frame_rect();
+        this._rect = frame && {
+            x: rect.get_x() - frame.x,
+            y: rect.get_y() - frame.y,
+            width: rect.get_width(),
+            height: rect.get_height(),
+        };
+    }
+
+    _getCaret() {
+        const window = global.display.focus_window;
+        // The position outlives the text field it belongs to.
+        if (!window || window !== this._window || !(this._rect.height > 0) ||
+            !Main.inputMethod.currentFocus || global.stage.get_key_focus())
+            return null;
+
+        const frame = window.get_frame_rect();
+        const x = Math.round(frame.x + this._rect.x);
+        const y = Math.round(frame.y + this._rect.y);
+        const {width, height} = this._rect;
+        const middle = y + height / 2;
+        if (!contains(frame, x, middle) ||
+            !Main.layoutManager.monitors.some(monitor => contains(monitor, x, middle)))
+            return null;
+        return {x, y, width: Math.round(width), height: Math.round(height)};
+    }
 }

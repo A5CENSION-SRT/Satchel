@@ -179,8 +179,13 @@ export function run() {
             {mime: 'text/uri-list', bytes: bytes('file:///tmp/a\r\n')},
         ]);
         await sleep(100);
-        check(selection.get_mimetypes(CLIPBOARD).join() === 'text/uri-list',
-            'files are offered as a URI list');
+        lines.length = 0;
+        input.press(Clutter.KEY_F11);
+        await sleep(300);
+        for (const mime of ['text/uri-list', TEXT]) {
+            check(lines.includes(`CLIENT read ${mime} b'file:///tmp/a'`),
+                `a file is offered as ${mime}`);
+        }
 
         clips.length = 0;
         input.press(Clutter.KEY_F4);

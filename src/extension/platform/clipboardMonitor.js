@@ -59,12 +59,24 @@ function decode(bytes) {
     return new TextDecoder().decode(bytes.toArray());
 }
 
+function encode(text) {
+    return new GLib.Bytes(new TextEncoder().encode(text));
+}
+
+function createSource(mime, bytes) {
+    if (TEXT_MIMES.includes(mime))
+        return new ClipSource(TEXT_MIMES, bytes);
+    // Text fields get the address of a file, without a line break after it.
+    if (mime === URI_LIST_MIME)
+        return new ClipSource([mime, ...TEXT_MIMES], encode(decode(bytes).trimEnd()));
+    return new ClipSource([mime], bytes);
+}
+
 // Files that were cut must not be moved when they are pasted from the history.
 function asCopied({mime, bytes}) {
     if (mime !== COPIED_FILES_MIME)
         return {mime, bytes};
-    const text = decode(bytes).replace(/^cut\b/, 'copy');
-    return {mime, bytes: new GLib.Bytes(new TextEncoder().encode(text))};
+    return {mime, bytes: encode(decode(bytes).replace(/^cut\b/, 'copy'))};
 }
 
 // One path per line, or null when the list is not only local files.
@@ -99,8 +111,7 @@ export class ClipboardMonitor {
 
     async setClip(formats) {
         const {mime, bytes} = pickFormat(formats);
-        const mimes = TEXT_MIMES.includes(mime) ? TEXT_MIMES : [mime];
-        this._ownSource = new ClipSource(mimes, bytes);
+        this._ownSource = createSource(mime, bytes);
         this._selection.set_owner(CLIPBOARD, this._ownSource);
     }
 

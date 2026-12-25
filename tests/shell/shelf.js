@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The shelf with the mouse: dragging in and out, and where it opens.
 
-import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -8,81 +9,37 @@ import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Input, check, report, runTest, sleep, waitFor, waitForWindow} from './harness.js';
-import {createExtensionDir, screenshot, spawnShelfClient} from './shelfUtils.js';
+import {check, report, runTest, sleep, waitFor} from './harness.js';
+import {createExtensionDir, createShelfScene, getMargins, screenshot} from './shelfUtils.js';
 
 export function run() {
     return runTest(async () => {
         const extensionPath = createExtensionDir();
         const {ShelfController} = await import(`file://${extensionPath}/platform/shelfController.js`);
-
-        const home = GLib.get_home_dir();
-        const uri = name => Gio.File.new_for_path(`${home}/${name}`).get_uri();
-        GLib.mkdir(`${home}/Holiday photos`, 0o700);
-        GLib.file_set_contents(`${home}/Quarterly report 2026 final.txt`, 'report');
-        GLib.file_set_contents(`${home}/übung #1 50%.txt`, 'names');
-        const picture = `${home}/original.png`;
-        const pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, false, 8, 600, 400);
-        pixbuf.fill(0x4a90d9ff);
-        pixbuf.savev(picture, 'png', [], []);
-        Gio.File.new_for_path(picture).copy(
-            Gio.File.new_for_path(`${home}/beach.png`), 0, null, null);
+        const {
+            home, uri, picture, source, target, input, moveTo, drag,
+            tray, trayShown, badge, count, readList,
+        } = await createShelfScene();
 
         let onDrag = true;
         const settings = {get_boolean: () => onDrag};
-        const input = new Input();
-        const sources = [
-            uri('Quarterly report 2026 final.txt'),
-            [uri('Holiday photos'), uri('übung #1 50%.txt'), uri('beach.png')].join(','),
-            `image:${picture}`,
-            'text:https://example.org/a?b=c%2Fd&e=f#part',
-            'text:just some words',
-            'uri-list:https://example.org/x%2Fy?q=%C3%BC#z',
-        ];
-        spawnShelfClient('source', ...sources);
-        const source = await waitForWindow('source');
-        spawnShelfClient('target');
-        const target = await waitForWindow('target');
-        for (const [window, x] of [[source, 20], [target, 660]]) {
-            await waitFor(() => {
-                window.move_frame(true, x, 420);
-                return window.get_frame_rect().width === 600 && window.get_frame_rect().x === x;
-            }, 'the test window to be in place');
-        }
-        await sleep(500);
-
-        const moveTo = async (x, y) => {
-            const [fromX, fromY] = global.get_pointer();
-            for (let i = 1; i <= 10; i++) {
-                input.move(fromX + (x - fromX) * i / 10, fromY + (y - fromY) * i / 10);
-                await sleep(16);
-            }
-        };
-        const drag = async index => {
-            const rect = source.get_frame_rect();
-            input.move(rect.x + rect.width * (index + 0.5) / sources.length, rect.y + rect.height / 2);
-            await sleep(60);
-            input.button(true);
-            await sleep(60);
-            const [x, y] = global.get_pointer();
-            await moveTo(x + 30, y - 40);
-        };
-        const tray = () => global.get_window_actors()
-            .find(actor => actor.meta_window.title === 'Satchel Shelf');
-        const trayShown = () => {
-            const actor = tray();
-            return actor?.opacity === 255 && actor.translation_y === 0 && actor;
-        };
-        const badge = () => Object.entries(Main.panel.statusArea)
-            .find(([name]) => name.includes('shelf'))?.[1];
-        const count = () => badge().visible ? Number(shelf._badgeLabel.text) : 0;
-        const drop = async index => {
-            await drag(index);
+        const drop = async number => {
+            await drag(number);
             await moveTo(500, 70);
             await waitFor(trayShown, 'the tray to open');
             await moveTo(500, 90);
             await sleep(80);
             input.button(false);
+        };
+        const close = async () => {
+            shelf.hide();
+            await waitFor(() => !tray(), 'the tray to close');
+        };
+        const isCentred = index => {
+            const monitor = Main.layoutManager.monitors[index];
+            const frame = tray().meta_window.get_frame_rect();
+            return Math.abs(frame.x + frame.width / 2 - monitor.x - monitor.width / 2) <= 1 &&
+                frame.y === Main.layoutManager.getWorkAreaForMonitor(index).y;
         };
 
         let shelf = new ShelfController({extensionPath, settings});
@@ -107,10 +64,8 @@ export function run() {
         await waitFor(trayShown, 'the tray to open');
         report('time from drag start to open tray (ms)', (GLib.get_monotonic_time() - started) / 1000);
         const window = tray().meta_window;
-        const rect = window.get_frame_rect();
-        report('tray', [rect.x, rect.y, rect.width, rect.height]);
-        check(rect.y === Main.panel.height && Math.abs(rect.x + rect.width / 2 - 500) < 20,
-            'the tray is below the bar, near the pointer');
+        check(window.get_frame_rect().y === Main.panel.height && isCentred(0),
+            'the tray is below the middle of the bar');
         await sleep(100);
         await screenshot('empty');
         global.stage.disconnect(firstFrame);
@@ -123,8 +78,18 @@ export function run() {
             .some(app => app.get_windows().includes(window)), 'not among running apps');
         await moveTo(500, 600);
         await waitFor(() => !tray(), 'the tray to close');
-        input.button(false);
         check(true, 'the empty tray closes when the drag moves away');
+        await moveTo(30, 60);
+        await waitFor(trayShown, 'the tray to open');
+        for (let x = 30; x < 640; x += 5) {
+            input.move(x, 70);
+            await sleep(16);
+        }
+        check(trayShown() && isCentred(0), 'it stays while the drag comes along the bar from the far end');
+        check(!tray().meta_window.has_focus(), 'a drag does not focus the tray');
+        await moveTo(500, 600);
+        await waitFor(() => !tray(), 'the tray to close');
+        input.button(false);
         await sleep(300);
 
         // Drops.
@@ -142,11 +107,9 @@ export function run() {
         await drop(3);
         await waitFor(() => count() === 6, 'six items');
         await sleep(400);
-        const index = () => JSON.parse(new TextDecoder().decode(
-            GLib.file_get_contents(`${GLib.get_user_data_dir()}/satchel/shelf.json`)[1])).uris;
-        report('saved', index());
-        check(index()[5] === 'https://example.org/a?b=c%2Fd&e=f#part', 'a link is kept unchanged');
-        const saved = GLib.file_get_contents(Gio.File.new_for_uri(index()[4]).get_path())[1];
+        report('saved', readList());
+        check(readList()[5] === 'https://example.org/a?b=c%2Fd&e=f#part', 'a link is kept unchanged');
+        const saved = GLib.file_get_contents(Gio.File.new_for_uri(readList()[4]).get_path())[1];
         const original = GLib.file_get_contents(picture)[1];
         check(new GLib.Bytes(saved).equal(new GLib.Bytes(original)), 'image data is saved unchanged');
         await screenshot('filled');
@@ -168,14 +131,15 @@ export function run() {
         const [badgeX, badgeY] = badge().get_transformed_position();
         await moveTo(badgeX + badge().width / 2, badgeY + 10);
         await waitFor(trayShown, 'the tray to open on hover');
-        check(true, 'hovering the badge opens the tray');
+        check(global.display.focus_window === focus && isCentred(0),
+            'hovering the badge opens the tray in the middle, without focus');
         input.button(true);
         await sleep(40);
         input.button(false);
         await sleep(100);
         await moveTo(300, 380);
         await sleep(1500);
-        check(trayShown(), 'a click keeps the tray open');
+        check(trayShown() && tray().meta_window.has_focus(), 'a click keeps it open and focuses it');
 
         // Drag out.
         const tile = column => {
@@ -202,8 +166,6 @@ export function run() {
         await waitFor(() => target.title === 'target 6', 'all items on the target');
         check(true, 'everything can be dragged out at once');
         check(trayShown() && count() === 6, 'dragging out keeps the items');
-        check(global.display.focus_window === focus || global.display.focus_window === target,
-            'using the tray does not focus it');
 
         // Remove button of the first tile.
         const [tileX, tileY] = tile(0);
@@ -218,7 +180,6 @@ export function run() {
         await waitFor(() => count() === 5, 'an item to be removed');
         check(GLib.file_test(`${home}/Quarterly report 2026 final.txt`, GLib.FileTest.EXISTS),
             'removing an item keeps the file');
-        check(global.display.focus_window !== tray().meta_window, 'a click does not focus the tray');
 
         // Another controller, as after a restart, with one file gone.
         const process = shelf._helper.process;
@@ -257,7 +218,7 @@ export function run() {
         await sleep(40);
         input.button(false);
         await waitFor(() => count() === 0, 'the shelf to be empty');
-        check(index().length === 0 && GLib.file_test(`${home}/Holiday photos`, GLib.FileTest.IS_DIR),
+        check(readList().length === 0 && GLib.file_test(`${home}/Holiday photos`, GLib.FileTest.IS_DIR),
             'Clear empties the shelf only');
         const dir = Gio.File.new_for_path(`${GLib.get_user_data_dir()}/satchel/shelf`);
         check(!dir.enumerate_children('standard::name', 0, null).next_file(null), 'saved images are deleted');
@@ -283,7 +244,7 @@ export function run() {
         // Browsers offer links as a list of addresses.
         await drop(5);
         await waitFor(() => count() === 1, 'the link');
-        check(index()[0] === 'https://example.org/x%2Fy?q=%C3%BC#z', 'a link from a uri list is kept unchanged');
+        check(readList()[0] === 'https://example.org/x%2Fy?q=%C3%BC#z', 'a link from a uri list is kept unchanged');
 
         // Above a maximized window, on every workspace.
         const above = () => {
@@ -328,6 +289,24 @@ export function run() {
         shelf.hide();
         await waitFor(() => !tray(), 'the tray to close');
 
+        // The tray on each monitor, and the drop hint in it.
+        for (const [i, monitor] of Main.layoutManager.monitors.entries()) {
+            input.move(monitor.x + 30, monitor.y + monitor.height - 30);
+            await sleep(50);
+            shelf.show();
+            await waitFor(trayShown, 'the tray');
+            check(isCentred(i), `the tray is centred on monitor ${i}`);
+
+            await sleep(300);
+            const {x, y, width} = tray().meta_window.get_frame_rect();
+            for (const [name, top, height] of [['icon', 20, 60], ['text', 84, 24]]) {
+                const [left, right] = await getMargins(x + 20, y + top, width - 40, height);
+                check(left > 0 && Math.abs(left - right) <= 1,
+                    `the hint's ${name} is centred (${left} and ${right})`);
+            }
+            await close();
+        }
+
         // Slide with animations on.
         shelf.hide();
         await waitFor(() => !tray(), 'the tray to close');
@@ -363,36 +342,6 @@ export function run() {
         check(!tray(), 'the setting switches opening on drag off');
         input.button(false);
         onDrag = true;
-
-        // A crash allows one restart.
-        shelf._helper.process.force_exit();
-        await waitFor(() => !shelf._helper, 'the crash to be noticed');
-        shelf.toggle();
-        await waitFor(trayShown, 'the tray after a crash');
-        check(true, 'the helper restarts once');
-        shelf._helper.process.force_exit();
-        await waitFor(() => !shelf._helper && !tray(), 'the second crash to be noticed');
-        shelf.toggle();
-        await sleep(300);
-        check(!shelf._helper, 'but not twice');
         shelf.destroy();
-
-        // destroy() at bad moments.
-        for (const delay of [0, 30, 250, 500]) {
-            shelf = new ShelfController({extensionPath, settings});
-            shelf.toggle();
-            await sleep(delay);
-            const {process: helper} = shelf._helper;
-            shelf.destroy();
-            await waitFor(() => !helper.get_identifier() && !tray(), 'the helper to stop');
-        }
-        shelf = new ShelfController({extensionPath, settings});
-        await drag(0);
-        await moveTo(500, 60);
-        shelf.destroy();
-        await moveTo(500, 80);
-        input.button(false);
-        await sleep(300);
-        check(!tray(), 'destroy() while starting and while dragging');
     });
 }

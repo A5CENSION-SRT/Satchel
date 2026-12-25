@@ -14,6 +14,7 @@ Gio._promisify(Gio.File.prototype, 'query_info_async');
 Gio._promisify(Gio.File.prototype, 'read_async');
 Gio._promisify(GdkPixbuf.Pixbuf, 'new_from_stream_at_scale_async', 'new_from_stream_finish');
 
+const WIDTH = 101;
 const PREVIEW_SIZE = 64;
 const ATTRIBUTES = 'standard::display-name,standard::icon,standard::content-type,thumbnail::path';
 
@@ -21,7 +22,7 @@ const ATTRIBUTES = 'standard::display-name,standard::icon,standard::content-type
 export const Tile = GObject.registerClass(
 class SatchelShelfTile extends Gtk.FlowBoxChild {
     constructor({uri, _, onRemove}) {
-        super({focusable: false, css_classes: ['tile']});
+        super({css_classes: ['tile'], width_request: WIDTH});
         this.uri = uri;
         this.missing = false;
 
@@ -63,6 +64,8 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
             tooltip_text: _('Remove from Shelf'),
             halign: Gtk.Align.END,
             valign: Gtk.Align.START,
+            // Delete does the same from the keyboard.
+            focusable: false,
             css_classes: ['remove', 'circular', 'osd'],
         });
         removeButton.connect('clicked', onRemove);

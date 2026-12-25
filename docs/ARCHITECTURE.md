@@ -20,7 +20,8 @@ drag signals -> ShelfController -> shelf/shelf.js (separate GTK 4 process)
 - When an app exits, Mutter puts its text back on the clipboard without a password manager's secret mark.
 - Call `launcher.close()` after `Meta.WaylandClient.new_subprocess()`, or the window of a stopped client stays on screen.
 - GNOME Shell 50 depends on GnomeQR (`gi://GnomeQR`), whose `generate_qr_code_async()` makes QR codes off the main thread. Its error message repeats the text, so it must not be logged or shown.
-- `Main.inputMethod._cursorRect` holds the caret in stage coordinates. It is overwritten when a Shell entry takes focus, so read it *before* opening the popup. It is stale when `currentFocus` is null.
+- The caret is reported by the signal `cursor-location-changed` of `Main.inputMethod`, also for the Shell's own entries, so ignore it while one of them has focus. After a commit, GTK apps and Firefox report the old place until the next key press.
+- `Main.wm.addKeybinding()` succeeds even when other keys clash; only `global.display.grab_accelerator()` tells whether they are free.
 - `global.backend.get_dnd()` emits `dnd-enter`, `dnd-position-change` and `dnd-leave` for client drags, outside the overview too.
 - A window started through `Meta.WaylandClient.new_subprocess()` can be identified with `owns_window()`, given `set_type(Meta.WindowType.DOCK)` and moved with `move_frame()`. It receives file drops and does not take focus.
 
@@ -92,14 +93,14 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 ### platform/clipboardMonitor.js — `export class ClipboardMonitor`
 - `new ClipboardMonitor({onClip, isPaused, maxBytes})`; `onClip({text, formats, app})`, `app` being the name of the focused app or ''. `isPaused` is a function called at copy time; `maxBytes` is a number and can be set later as a property.
 - Reads all useful formats of one copy: text, HTML, RTF, one best image format, `text/uri-list`, `x-special/gnome-copied-files`. Drops copies that carry a password manager's secret mark. A newer copy cancels the reading of the older one.
-- `async setClip([{mime, bytes}])` puts the most useful format on the clipboard without it being recorded again.
+- `async setClip([{mime, bytes}])` puts the most useful format on the clipboard without it being recorded again. Files are offered under the plain text names too, so that text fields get their address.
 
 ### platform/paster.js — `export class Paster`
 - `new Paster({monitor})`
 - `async paste({text, formats, plain, clipboardOnly})` -> whether it was pasted, not only copied: always sets the clipboard; then, once the client has focus, commits single-line text directly or simulates a paste. Terminals must not receive Ctrl+V. Images, files, multi-line text and rich text use the simulated paste. `clipboardOnly` stops after setting the clipboard.
 
 ### platform/caret.js
-- `export function getAnchor()` -> `{x, y, width, height}` in stage coordinates: the caret when it is known and inside the focused window, else the pointer.
+- `export class Caret`: `getAnchor()` -> `{x, y, width, height}` in stage coordinates: the caret when it is known and inside the focused window, else the pointer. It follows the signal `cursor-location-changed` of `Main.inputMethod`.
 
 ### platform/screenText.js — `export class ScreenText`
 - `new ScreenText({getLanguage})`; `async capture()` -> recognised text, `''` when none, `null` when cancelled. Uses the Shell's `SelectArea` and `Shell.Screenshot`, enlarges the image, and pipes it to `tesseract` without writing a file. Throws an error with a message fit to show when Tesseract is missing.
@@ -117,11 +118,11 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 - `collecting` (boolean), `ids`, `push(id)`, `next()` -> id or null, `clear()`, `connect(cb)`, `disconnect(id)`. Adding does not remove duplicates; order is first in, first out.
 
 ### platform/shortcuts.js — `export class Shortcuts`
-- `new Shortcuts({settings, handlers})`, `handlers` being an object from settings key to function. Binds them, follows changes to the settings, and tells the user once when a shortcut is already taken.
+- `new Shortcuts({settings, openPrefs, handlers})`, `handlers` being an object from settings key to function. Binds them, follows changes to the settings, and tells the user once when a shortcut is already taken.
 - When IBus holds the keys, the notification has a button that frees them; nothing outside Satchel's settings changes without that click.
 
 ### platform/shelfController.js — `export class ShelfController`
-- `new ShelfController({extensionPath, settings})`; `toggle()`, `show()`, `hide()`.
+- `new ShelfController({extensionPath, settings, idleTime})`, `idleTime` being the ms after which the hidden helper quits, 5 minutes by default; `toggle()`, `show()`, `hide()`.
 - Shows the tray centred under the top bar when a client drag comes near it anywhere along its width, hides it when the drag leaves. A count button in the top bar opens it again. The helper starts on first use, and is restarted at most once if it crashes.
 
 ### shelf/shelf.js

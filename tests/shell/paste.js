@@ -5,6 +5,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
@@ -16,7 +17,7 @@ const testDir = GLib.getenv('SATCHEL_TEST_DIR');
 const platform = `file://${testDir}/../../src/extension/platform`;
 const {ClipboardMonitor} = await import(`${platform}/clipboardMonitor.js`);
 const {Paster} = await import(`${platform}/paster.js`);
-const {getAnchor} = await import(`${platform}/caret.js`);
+const {Caret} = await import(`${platform}/caret.js`);
 
 const input = new Input();
 
@@ -92,42 +93,47 @@ export function run() {
             onClip: () => {}, isPaused: () => true, maxBytes: 1000,
         });
         const paster = new Paster({monitor});
+        const caret = new Caret();
+
+        check(!await paster.paste({text: 'nowhere'}), 'paste() tells when there is no window');
 
         input.move(5, 700);
         await sleep(50);
-        check(isPointer(getAnchor()), 'without a window the anchor is the pointer');
+        check(isPointer(caret.getAnchor()), 'without a window the anchor is the pointer');
 
         const editor = new Client('editor');
         await editor.ready();
 
-        const before = getAnchor();
+        const before = caret.getAnchor();
         check(before.height > 0, 'the anchor is the caret');
         await input.type('abc');
         await sleep(200);
-        const after = getAnchor();
+        const after = caret.getAnchor();
         check(after.x > before.x && after.y === before.y, 'the caret follows typing');
         report('caret', before, after);
 
         const frame = editor.window.get_frame_rect();
         editor.window.move_frame(true, 800, 380);
         await sleep(200);
+        const moved = caret.getAnchor();
+        check(moved.x - after.x === 800 - frame.x && moved.y - after.y === 380 - frame.y,
+            'the caret follows the window');
         await input.type('d');
         await sleep(200);
-        const moved = getAnchor();
-        check(moved.x - after.x > 800 - frame.x - 1, 'the caret follows the window');
-        Main.inputMethod._cursorRect = {x: 10, y: 10, width: 0, height: 17};
-        check(isPointer(getAnchor()), 'a caret outside the window is not used');
+        Main.inputMethod.emit('cursor-location-changed',
+            new Graphene.Rect().init(10, 10, 0, 17));
+        check(isPointer(caret.getAnchor()), 'a caret outside the window is not used');
         await input.type('e');
         await sleep(200);
 
         let close = await usePopup();
-        check(isPointer(getAnchor()), 'the caret of a Shell entry is not used');
+        check(isPointer(caret.getAnchor()), 'the caret of a Shell entry is not used');
         close();
         editor.lines.length = 0;
-        await paster.paste({text: ' héllo 😀'});
+        const pasted = await paster.paste({text: ' héllo 😀'});
         await sleep(200);
         check(editor.text === "'abcde héllo 😀'", 'single-line text arrives after the popup closes');
-        check(editor.keys.length === 0, 'and is inserted without keys');
+        check(pasted && editor.keys.length === 0, 'and is inserted without keys');
 
         await paster.paste({text: '\none\ntwo'});
         await sleep(200);
@@ -144,9 +150,13 @@ export function run() {
         await sleep(400);
         check(!done && editor.text === undefined, 'a paste waits while Shift is held');
         holdKey(Clutter.KEY_Shift_L, Clutter.KeyState.RELEASED);
-        await held;
+        check(await held, 'and is pasted when Shift is released');
         await sleep(200);
-        check(editor.text?.endsWith("two\\nthree'"), 'and arrives when Shift is released');
+        check(editor.text?.endsWith("two\\nthree'"), 'with Ctrl+V');
+
+        holdKey(Clutter.KEY_Shift_L, Clutter.KeyState.PRESSED);
+        check(!await paster.paste({text: '\nnever'}), 'paste() gives up when Shift stays down');
+        holdKey(Clutter.KEY_Shift_L, Clutter.KeyState.RELEASED);
 
         editor.lines.length = 0;
         paster.paste({text: '\n4'});
@@ -183,10 +193,16 @@ export function run() {
             .get_mimetypes(Meta.SelectionType.SELECTION_CLIPBOARD).join() === 'image/png',
         'an image is offered and pasted with Ctrl+V');
 
-        editor.lines.length = 0;
-        await paster.paste({text: 'only copied', clipboardOnly: true});
+        await paster.paste({
+            text: '/tmp/a b',
+            formats: [{mime: 'text/uri-list', bytes: bytes('file:///tmp/a%20b\r\n')}],
+        });
         await sleep(200);
-        check(editor.lines.length === 0, 'clipboardOnly does not paste');
+        check(editor.text?.endsWith("file:///tmp/a%20b'"), 'a text field gets the address of a file');
+
+        editor.lines.length = 0;
+        check(!await paster.paste({text: 'only copied', clipboardOnly: true}) &&
+            editor.lines.length === 0, 'clipboardOnly does not paste');
         await editor.close();
 
         const terminal = new Client('terminal');
@@ -213,6 +229,7 @@ export function run() {
         holdKey(Clutter.KEY_Super_L, Clutter.KeyState.RELEASED);
         await sleep(200);
         check(password.text === "'pass'", 'destroy() ends a waiting paste');
+        caret.destroy();
         monitor.destroy();
     });
 }
