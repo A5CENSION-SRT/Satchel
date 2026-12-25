@@ -66,7 +66,7 @@ export default class SatchelExtension extends Extension {
             onOpenNote: id => this._popup.openAt(id, this._caret.getAnchor()),
             onCount: count => this._indicator?.setShelfCount(count),
         });
-        this._store.connect(() => this._syncNotes());
+        this._notesId = this._store.connect(() => this._syncNotes());
         this._popup = new Popup({
             store: this._store,
             emojiIndex: this._emoji,
@@ -115,6 +115,7 @@ export default class SatchelExtension extends Extension {
 
     disable() {
         this._settings.disconnectObject(this);
+        this._store.disconnect(this._notesId);
         for (const part of [
             '_shortcuts', '_indicator', '_popup', '_caret', '_shelf', '_screenText',
             '_paster', '_monitor', '_service', '_store',
