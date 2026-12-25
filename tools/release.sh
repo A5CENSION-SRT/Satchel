@@ -14,7 +14,9 @@ mkdir -p "${1:-$(dirname "$0")/../dist}"
 output=$(realpath "${1:-$(dirname "$0")/../dist}")
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+touch "$work/log"
+# Shows what went wrong, if something did.
+trap '[ $? = 0 ] || cat "$work/log" >&2; rm -rf "$work"' EXIT
 
 version=$(sed -n "s/^  version: '\(.*\)',$/\1/p" meson.build)
 uuid=$(sed -n "s/^uuid = '\(.*\)'$/\1/p" meson.build)

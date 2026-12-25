@@ -1,4 +1,8 @@
-gjs = find_program('gjs')
+# Making the files of a release needs no tests.
+gjs = find_program('gjs', required: false)
+if not gjs.found()
+  subdir_done()
+endif
 
 foreach name : ['actions', 'backup', 'parts', 'pasteStack', 'phone', 'project', 'search', 'store']
   test(name, gjs, args: ['-m', files('unit' / name + '.js')], suite: 'unit')
