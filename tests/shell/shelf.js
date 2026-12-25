@@ -146,7 +146,7 @@ export function run() {
         // Drag out.
         const tile = column => {
             const {x, y} = tray().meta_window.get_frame_rect();
-            return [x + 12 + 52 + column * 104, y + 100];
+            return [x + 34 + 52 + column * 104, y + 100];
         };
         const dropOnTarget = async (x, y) => {
             input.move(x, y);
@@ -164,7 +164,7 @@ export function run() {
         check(true, 'one file can be dragged out');
         await sleep(300);
         const frame = tray().meta_window.get_frame_rect();
-        await dropOnTarget(frame.x + 40, frame.y + 28);
+        await dropOnTarget(frame.x + 62, frame.y + 28);
         await waitFor(() => target.title === 'target 6', 'all items on the target');
         check(true, 'everything can be dragged out at once');
         check(trayShown() && count() === 6, 'dragging out keeps the items');
@@ -198,7 +198,7 @@ export function run() {
         check(count() === 5, 'a missing file stays listed');
         await screenshot('missing');
         const all = tray().meta_window.get_frame_rect();
-        await dropOnTarget(all.x + 40, all.y + 28);
+        await dropOnTarget(all.x + 62, all.y + 28);
         await waitFor(() => target.title === 'target 4', 'the files that exist');
         check(true, 'a missing file is left out of a drag');
 
@@ -214,7 +214,7 @@ export function run() {
 
         // Clear.
         const clear = tray().meta_window.get_frame_rect();
-        input.move(clear.x + clear.width - 75, clear.y + 28);
+        input.move(clear.x + clear.width - 97, clear.y + 28);
         await sleep(100);
         input.button(true);
         await sleep(40);
@@ -302,14 +302,14 @@ export function run() {
             await sleep(300);
             const {x, y, width} = tray().meta_window.get_frame_rect();
             for (const [name, top, height] of [['icon', 20, 60], ['text', 84, 24]]) {
-                const [left, right] = await getMargins(x + 20, y + top, width - 40, height);
+                const [left, right] = await getMargins(x + 42, y + top, width - 84, height);
                 check(left > 0 && Math.abs(left - right) <= 1,
                     `the hint's ${name} is centred (${left} and ${right})`);
             }
             await close();
         }
 
-        // Slide with animations on.
+        // Growing out of the bar with animations on.
         shelf.hide();
         await waitFor(() => !tray(), 'the tray to close');
         new Gio.Settings({schema_id: 'org.gnome.desktop.interface'}).set_boolean('enable-animations', true);
@@ -322,17 +322,17 @@ export function run() {
         const paint = global.stage.connect('after-paint', () => {
             const now = GLib.get_monotonic_time();
             const actor = tray();
-            if (actor?.opacity > 0 && actor.translation_y !== positions.at(-1)) {
+            if (actor?.opacity > 0 && actor.scale_y !== positions.at(-1)) {
                 if (last)
                     longest = Math.max(longest, (now - last) / 1000);
-                positions.push(actor.translation_y);
+                positions.push(actor.scale_y);
                 last = now;
             }
         });
-        await waitFor(trayShown, 'the slide to end');
+        await waitFor(trayShown, 'the tray to stop');
         global.stage.disconnect(paint);
-        report('slide', positions.map(Math.round), 'longest frame (ms)', longest);
-        check(positions.length > 5, 'the tray slides');
+        report('growth', positions.map(scale => scale.toFixed(2)), 'longest frame (ms)', longest);
+        check(positions.length > 5, 'the tray grows out of the bar');
         shelf.hide();
         await waitFor(() => !tray(), 'the tray to close');
 

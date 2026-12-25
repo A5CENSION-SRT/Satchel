@@ -1,5 +1,20 @@
-window.shelf {
-    border-radius: 0 0 24px 24px;
+/* TrayShape draws the background. */
+window.shelf,
+window.shelf:backdrop {
+    background: none;
+    border-radius: 0;
+    box-shadow: none;
+    outline: none;
+}
+
+/* The contents follow the tray, which is still growing at first. */
+.shelf .content {
+    opacity: 0;
+}
+
+.shelf.shown .content {
+    opacity: 1;
+    transition: opacity 180ms ease-out 80ms;
 }
 
 .shelf .items {
@@ -18,7 +33,7 @@ window.shelf {
     margin: 12px;
     padding: 20px;
     border: 2px dashed alpha(currentColor, 0.2);
-    border-radius: 12px;
+    border-radius: 18px;
     transition: 200ms ease;
 }
 
@@ -53,8 +68,8 @@ window.shelf {
 /* With items on the shelf only the outline lights up, until the drag is over. */
 
 .shelf .filled .hint {
-    margin: 5px;
-    border-radius: 19px;
+    margin: 6px;
+    border-radius: 24px;
     opacity: 0;
 }
 

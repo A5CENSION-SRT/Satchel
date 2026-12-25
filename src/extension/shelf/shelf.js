@@ -3,7 +3,8 @@
 // The shelf window. It runs as its own process because dropped files are only
 // available to a Wayland client, not to Shell code. ShelfController starts it
 // and talks to it with one JSON object per line:
-//   stdin:  {cmd: 'show' | 'hide'}
+//   stdin:  {cmd: 'show', color, dark}, with the look of the top bar
+//           {cmd: 'hide'}
 //           {cmd: 'near', active}, a drag that could be dropped here is close
 //   stdout: {event: 'count', count}, also sent once when the helper is ready
 //           {event: 'hover' | 'drag' | 'receive', active}
@@ -20,6 +21,7 @@ import System from 'system';
 
 import {ShelfItems} from './items.js';
 import {Tile} from './tile.js';
+import {TrayShape} from './trayShape.js';
 import {acceptedFormats, addFrom, createProvider} from './transfer.js';
 
 Gio._promisify(Gio.DataInputStream.prototype, 'read_line_async', 'read_line_finish_utf8');
@@ -68,14 +70,19 @@ class Shelf {
         this._sync();
     }
 
-    show() {
+    show(color, dark) {
+        this._shape.setColor(color);
+        Adw.StyleManager.get_default().color_scheme = dark
+            ? Adw.ColorScheme.FORCE_DARK : Adw.ColorScheme.FORCE_LIGHT;
         this._grid.unselect_all();
         this._tiles.forEach(tile => tile.refresh());
         this._window.present();
+        this._window.add_css_class('shown');
     }
 
     hide() {
         this._window.visible = false;
+        this._window.remove_css_class('shown');
     }
 
     setNear(active) {
@@ -106,15 +113,15 @@ class Shelf {
         this._content.add_controller(motion);
 
         this._toasts = new Adw.ToastOverlay({child: this._content});
+        this._shape = new TrayShape(this._toasts);
         this._window = new Adw.Window({
             title: _('Satchel Shelf'),
-            content: this._toasts,
+            content: this._shape,
             resizable: false,
             hide_on_close: true,
-            width_request: 440,
+            width_request: 484,
             height_request: 1,
         });
-        // Setting css_classes would drop the classes that draw the background.
         this._window.add_css_class('shelf');
 
         this._clipboard = this._window.get_clipboard();
@@ -381,10 +388,10 @@ async function readCommands(shelf, loop) {
         // The Shell has gone or dropped the pipe.
         if (line === null)
             break;
-        const {cmd, active} = JSON.parse(line);
+        const {cmd, active, color, dark} = JSON.parse(line);
         switch (cmd) {
         case 'show':
-            shelf.show();
+            shelf.show(color, dark);
             break;
         case 'hide':
             shelf.hide();

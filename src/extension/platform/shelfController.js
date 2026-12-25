@@ -5,6 +5,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -13,9 +14,13 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
 Gio._promisify(Gio.OutputStream.prototype, 'write_all_async');
+Gio._promisify(Shell.Screenshot.prototype, 'pick_color');
 
 const TRIGGER_DISTANCE = 60;
-const SLIDE_TIME = 220;
+const GROW_TIME = 320;
+const SHRINK_TIME = 200;
+// How wide the tray is, compared to its full width, when it leaves the bar.
+const START_WIDTH = 0.7;
 const HIDE_DELAY = 900;
 const HOVER_DELAY = 250;
 // GTK can take some seconds to start on a busy computer.
@@ -28,6 +33,33 @@ const MAX_CRASHES = 2;
 function contains(rect, x, y, margin) {
     return x >= rect.x - margin && x < rect.x + rect.width + margin &&
         y >= rect.y - margin && y < rect.y + rect.height + margin;
+}
+
+// How bright a colour looks, from 0 to 1, as defined for web contrast.
+function luminance(rgb) {
+    const [r, g, b] = rgb.map(value => (value / 255) ** 2.2);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+// The colour of the top bar, for the tray to match. When another extension makes
+// the bar see-through, it is taken from the screen, and shifted as far as the
+// text on the tray needs to be easy to read.
+async function getBarLook(monitor) {
+    const node = Main.panel.get_theme_node();
+    const text = node.get_foreground_color();
+    const dark = luminance([text.red, text.green, text.blue]) > 0.5;
+    let color = node.get_background_color();
+    if (color.alpha < 255) {
+        // Beside the clock.
+        [color] = await new Shell.Screenshot().pick_color(
+            monitor.x + Math.round(monitor.width / 2) - 200,
+            monitor.y + Math.round(Main.panel.height / 2));
+    }
+
+    let rgb = [color.red, color.green, color.blue];
+    while (dark ? luminance(rgb) > 0.14 : luminance(rgb) < 0.5)
+        rgb = rgb.map(value => dark ? value * 0.95 : 255 - (255 - value) * 0.95);
+    return {color: `rgb(${rgb.map(Math.round).join()})`, dark};
 }
 
 // Runs the shelf window (shelf/shelf.js) and decides when and where it shows.
@@ -100,7 +132,7 @@ export class ShelfController {
         this._isOpen = false;
         if (wasOpen && this._window) {
             this._returnFocus();
-            this._slideOut();
+            this._shrink();
         }
         this._watchIdle();
     }
@@ -261,10 +293,14 @@ export class ShelfController {
         this._watchIdle();
         this._monitor = monitor;
         if (this._window) {
-            this._slideIn();
+            this._grow();
             return;
         }
-        this._send({cmd: 'show'});
+        getBarLook(Main.layoutManager.monitors[monitor]).then(look => {
+            // It may have been closed again in the meantime.
+            if (this._isOpen && this._helper)
+                this._send({cmd: 'show', ...look});
+        }).catch(logError);
         this._openId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, OPEN_TIMEOUT, () => {
             this._openId = 0;
             this._helper.isReady = false;
@@ -422,11 +458,13 @@ export class ShelfController {
                 GLib.source_remove(this._openId);
                 this._openId = 0;
             }
-            actor.translation_y = -window.get_frame_rect().height;
+            actor.set_pivot_point(0.5, 0);
+            actor.set_scale(START_WIDTH, 0);
+            actor.opacity = 255;
             if (this._isOpen)
-                this._slideIn();
+                this._grow();
             else
-                this._slideOut();
+                this._shrink();
         });
     }
 
@@ -458,24 +496,24 @@ export class ShelfController {
             window.focus(global.get_current_time());
     }
 
-    _slideIn() {
+    // The tray grows out of the bar, and goes back into it.
+    _grow() {
         this._centre();
         this._takeFocus();
-        const actor = this._window.get_compositor_private();
-        actor.ease({
-            translation_y: 0,
-            opacity: 255,
-            duration: SLIDE_TIME,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+        this._window.get_compositor_private().ease({
+            scale_x: 1,
+            scale_y: 1,
+            duration: GROW_TIME,
+            mode: Clutter.AnimationMode.EASE_OUT_QUINT,
         });
     }
 
-    _slideOut() {
+    _shrink() {
         const window = this._window;
         window.get_compositor_private().ease({
-            translation_y: -window.get_frame_rect().height,
-            opacity: 0,
-            duration: SLIDE_TIME,
+            scale_x: START_WIDTH,
+            scale_y: 0,
+            duration: SHRINK_TIME,
             mode: Clutter.AnimationMode.EASE_IN_CUBIC,
             onComplete: () => {
                 if (this._window !== window || this._isOpen)

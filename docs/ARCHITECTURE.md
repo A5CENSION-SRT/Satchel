@@ -139,6 +139,7 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 - Shows the tray centred under the top bar when a client drag comes near it anywhere along its width, hides it when the drag leaves. A count button in the top bar opens it again. The helper starts on first use, and is restarted at most once if it crashes.
 
 ### shelf/shelf.js
+- `trayShape.js` draws the outline. The controller sends the bar's colour with each `show`, taken from the screen when the bar is see-through.
 - GTK 4 GJS program (`gjs -m`). Reads commands and writes events as JSON lines on stdin/stdout. Holds links to files, and saves dropped images that have no file in `~/.local/share/satchel/shelf/`. Contents survive a restart, in `shelf.json`. Items leave the shelf as copies; originals are never moved.
 
 ### service.js — `export class Service`

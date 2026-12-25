@@ -106,7 +106,7 @@ export async function createShelfScene() {
         .find(actor => actor.meta_window.title === 'Satchel Shelf');
     const trayShown = () => {
         const actor = tray();
-        return actor?.opacity === 255 && actor.translation_y === 0 && actor;
+        return actor?.opacity === 255 && actor.scale_y === 1 && actor;
     };
     const badge = () => Object.entries(Main.panel.statusArea)
         .find(([name]) => name.includes('shelf'))?.[1];

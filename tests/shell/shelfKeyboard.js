@@ -73,7 +73,7 @@ export function run() {
         await press('Control_L', 'a');
         await sleep(300);
         const {x, y, width} = tray().meta_window.get_frame_rect();
-        const [left, right] = await getMargins(x + 2, y + 100, width - 4, 1);
+        const [left, right] = await getMargins(x + 24, y + 100, width - 48, 1);
         check(left > 0 && Math.abs(left - right) <= 1, `the items are centred (${left} and ${right})`);
         await press('Control_L', 'c');
         await screenshot('copied');
