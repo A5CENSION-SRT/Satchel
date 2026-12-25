@@ -254,3 +254,5 @@ Bug reports, ideas and patches are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) e
 ## License
 
 [GPL-3.0-or-later](LICENSE). Tesseract is a separate program with its own license, Apache 2.0.
+
+The background of the screenshots is a changed version of the [Ubuntu 26.04 wallpaper](https://launchpad.net/ubuntu/+source/ubuntu-wallpapers), © Canonical Ltd, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The screenshots are under the same license.
