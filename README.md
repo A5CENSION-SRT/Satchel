@@ -1,3 +1,5 @@
+<img src="src/extension/satchel.svg" alt="" width="96">
+
 # Satchel
 
 One popup for your clipboard, saved snippets and emoji, and a shelf for files you drag, on GNOME.

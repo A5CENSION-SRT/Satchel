@@ -26,7 +26,7 @@ export function createExtensionDir() {
         uuid: UUID, name: 'Parts', description: 'Test', 'shell-version': ['50'],
     }));
     const source = GLib.canonicalize_filename('../../src/extension', testDir);
-    for (const name of ['lib', 'platform', 'shelf'])
+    for (const name of ['lib', 'platform', 'shelf', 'satchel.svg'])
         Gio.File.new_for_path(`${path}/${name}`).make_symbolic_link(`${source}/${name}`, null);
 
     const dir = Gio.File.new_for_path(path);

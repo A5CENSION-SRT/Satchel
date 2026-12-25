@@ -59,7 +59,7 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
         box.append(this._name);
         box.append(this._note);
 
-        const removeButton = new Gtk.Button({
+        this._removeButton = new Gtk.Button({
             icon_name: 'window-close-symbolic',
             tooltip_text: _('Remove from Shelf'),
             halign: Gtk.Align.END,
@@ -68,10 +68,10 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
             focusable: false,
             css_classes: ['remove', 'circular', 'osd'],
         });
-        removeButton.connect('clicked', onRemove);
+        this._removeButton.connect('clicked', onRemove);
 
         this.child = new Gtk.Overlay({child: box});
-        this.child.add_overlay(removeButton);
+        this.child.add_overlay(this._removeButton);
         this.child.add_overlay(new Gtk.Image({
             icon_name: 'object-select-symbolic',
             halign: Gtk.Align.START,
@@ -82,15 +82,18 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
 
         // Each click adds or takes away one item, without a key to hold: the keys
         // go to the app behind the shelf. A second click opens the item instead.
-        const click = new Gtk.GestureClick();
-        click.connect('released', (_click, presses) => {
-            // Otherwise the grid would then select this one only.
-            click.set_state(Gtk.EventSequenceState.CLAIMED);
+        this.click = new Gtk.GestureClick();
+        this.click.connect('released', (_click, presses) => {
             onClick();
             if (presses === 2)
                 onOpen();
         });
-        this.add_controller(click);
+        this.add_controller(this.click);
+    }
+
+    isOnRemoveButton(x, y) {
+        const widget = this.pick(x, y, Gtk.PickFlags.DEFAULT);
+        return widget === this._removeButton || Boolean(widget?.is_ancestor(this._removeButton));
     }
 
     // Reads the name, icon and preview again; the file may have changed or gone.

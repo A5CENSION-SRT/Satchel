@@ -13,6 +13,7 @@ install_data(
   'emoji.json',
   'extension.js',
   'prefs.js',
+  'satchel.svg',
   'service.js',
   'stylesheet.css',
   install_dir: extension_dir,

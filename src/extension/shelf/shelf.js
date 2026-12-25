@@ -268,7 +268,16 @@ class Shelf {
                 onOpen: () => this._open([tile]),
                 onRemove: () => this._remove([tile]),
             });
-            this._addDragSource(tile, () => tile.is_selected() ? this._chosen(tile) : [tile]);
+            const source = this._addDragSource(tile,
+                () => tile.is_selected() ? this._chosen(tile) : [tile]);
+            // The grid would take a quick drag for drawing a box around tiles, so
+            // the tile claims the press, for a click as well as for a drag.
+            source.group(tile.click);
+            source.connect('begin', () => {
+                const [, x, y] = source.get_point(null);
+                source.set_state(tile.isOnRemoveButton(x, y)
+                    ? Gtk.EventSequenceState.DENIED : Gtk.EventSequenceState.CLAIMED);
+            });
             this._tiles.set(uri, tile);
             this._grid.append(tile);
             tile.refresh();
@@ -399,6 +408,7 @@ class Shelf {
         });
         source.connect('drag-end', () => send('drag', {active: false}));
         widget.add_controller(source);
+        return source;
     }
 
     _addDropTarget(widget) {

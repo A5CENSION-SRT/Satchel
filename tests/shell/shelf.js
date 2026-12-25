@@ -214,6 +214,7 @@ export function run() {
             const row = Math.min(count(), 6) * 105 - 4;
             return [x + (width - row) / 2 + 50 + column * 105, y + 85];
         };
+        const tileAt = tile(3);
         const dropOnTarget = async (x, y) => {
             input.move(x, y);
             await sleep(60);
@@ -225,6 +226,20 @@ export function run() {
             await screenshot('drag-out');
             input.button(false);
         };
+        // At once, without a click or a rest before.
+        input.move(...tile(3));
+        await sleep(30);
+        input.button(true);
+        for (let i = 1; i <= 20; i++) {
+            input.move(tileAt[0] + (900 - tileAt[0]) * i / 20, tileAt[1] + (540 - tileAt[1]) * i / 20);
+            await sleep(16);
+        }
+        await sleep(150);
+        input.button(false);
+        await waitFor(() => target.title === 'target 1', 'the file on the target');
+        check(true, 'the first press can drag an item out right away');
+        await moveTo(middle, 12);
+        await waitFor(trayShown, 'the tray');
         await click(...tile(0));
         await click(...tile(1));
         await click(...tile(2));
@@ -246,6 +261,7 @@ export function run() {
         await waitFor(trayShown, 'the tray');
         await sleep(300);
         await dropOnTarget(...tile(0));
+        await sleep(300);
         await waitFor(() => target.title === 'target 1', 'one file on the target');
         check(true, 'one file can be dragged out');
         await sleep(300);

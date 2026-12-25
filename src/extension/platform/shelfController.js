@@ -12,6 +12,8 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
+import {tell} from './messages.js';
+
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
 Gio._promisify(Gio.OutputStream.prototype, 'write_all_async');
 Gio._promisify(Shell.Screenshot.prototype, 'pick_color');
@@ -385,7 +387,7 @@ export class ShelfController {
         if (this._explained || !this._holds.has('user'))
             return;
         this._explained = true;
-        Main.notify(_('The shelf is unavailable'),
+        tell(_('The shelf is unavailable'),
             _('Its window does not start. Check that GJS, GTK 4 and libadwaita are installed.'));
     }
 

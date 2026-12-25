@@ -144,6 +144,9 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 - `new Shortcuts({settings, openPrefs, handlers})`, `handlers` being an object from settings key to function. Binds them, follows changes to the settings, and tells the user once when a shortcut is already taken.
 - Keys that IBus uses for its emoji picker are taken from it, noted in `ibus-keys` and given back when the shortcut changes or Satchel is turned off.
 
+### platform/messages.js
+- `tell(title, body?)` shows a short notification. `createMessage(title, body)` and `show(message)` do it in two steps, for one with actions that stays in the list. All are under Satchel's name and logo. `clearMessages()` removes them.
+
 ### platform/shelfController.js — `export class ShelfController`
 - `new ShelfController({extensionPath, settings, onPaste, idleTime})`, `onPaste(uris, copyOnly)` being called when items are to be pasted, and `idleTime` being the ms after which the hidden helper quits, 5 minutes by default, when the shelf is empty; `toggle()`, `show()`, `hide()`.
 - Shows the tray centred under the top bar when a client drag comes near it anywhere along its width, hides it when the drag leaves. A count button in the top bar opens it again, and so does the pointer near the clock when there are items. Both open it without the focus. The helper starts on first use, or with the extension when there are items, and is restarted at most once if it crashes.

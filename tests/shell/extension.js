@@ -150,6 +150,10 @@ export function run() {
         await press(SUPER, SHIFT, Clutter.KEY_v);
         await sleep(500);
         check(satchel._stack.ids.length === 0, 'Super+Shift+V pastes from the stack');
+        await press(SUPER, SHIFT, Clutter.KEY_v);
+        const messages = Main.messageTray.getSources().find(({title}) => title === 'Satchel');
+        check(messages?.notifications.some(({title}) => title === 'The paste stack is empty') &&
+            messages.icon.get_file().query_exists(null), 'a message comes under its name and logo');
         report('newest kind', newest.kind);
 
         // Private mode.

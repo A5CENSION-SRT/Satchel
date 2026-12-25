@@ -13,6 +13,7 @@ import {PasteStack} from './lib/pasteStack.js';
 import {Store} from './lib/store.js';
 import {Caret} from './platform/caret.js';
 import {ClipboardMonitor} from './platform/clipboardMonitor.js';
+import {clearMessages, tell} from './platform/messages.js';
 import {Paster} from './platform/paster.js';
 import {ScreenText} from './platform/screenText.js';
 import {ShelfController} from './platform/shelfController.js';
@@ -115,6 +116,7 @@ export default class SatchelExtension extends Extension {
             this[part]?.destroy();
             this[part] = null;
         }
+        clearMessages();
         this._stack = null;
         this._emoji = null;
         this._settings = null;
@@ -146,8 +148,8 @@ export default class SatchelExtension extends Extension {
         this._popup.prepare();
 
         if (store.isDamaged) {
-            Main.notifyError(_('Satchel'), _('Your saved clips could not be read. ' +
-                'The damaged file is kept for a week in ~/.local/share/satchel.'));
+            tell(_('Your saved clips could not be read'),
+                _('The damaged file is kept for a week in ~/.local/share/satchel.'));
         }
     }
 
@@ -164,7 +166,7 @@ export default class SatchelExtension extends Extension {
             if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED) || !this._settings)
                 return;
             console.error(`Satchel: ${e.message}`);
-            Main.notifyError(_('Satchel'), e.message);
+            tell(_('Something went wrong'), e.message);
         });
     }
 
@@ -236,7 +238,7 @@ export default class SatchelExtension extends Extension {
                 return;
             }
         }
-        Main.notify(_('Satchel'), _('The paste stack is empty'));
+        tell(_('The paste stack is empty'));
     }
 
     async _applyAction(id, clip) {
@@ -252,7 +254,7 @@ export default class SatchelExtension extends Extension {
         if (text === null || !this._store)
             return;
         if (text === '') {
-            Main.notify(_('Satchel'), _('No text found in that area'));
+            tell(_('No text found in that area'));
             return;
         }
         if (!this._settings.get_boolean('private-mode'))

@@ -53,7 +53,7 @@ export default class SatchelPreferences extends ExtensionPreferences {
             Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES | Gio.DBusProxyFlags.DO_NOT_AUTO_START);
 
         window.search_enabled = true;
-        window.add(generalPage(settings));
+        window.add(generalPage(settings, this.dir, this.metadata));
         window.add(appearancePage(settings));
         window.add(quillPage(window, service));
         window.add(shortcutsPage(window, settings));
@@ -131,11 +131,27 @@ function enumRow(settings, key, title, choices) {
 
 // General
 
-function generalPage(settings) {
+function generalPage(settings, dir, metadata) {
     const page = new Adw.PreferencesPage({
         title: _('General'),
         icon_name: 'preferences-system-symbolic',
     });
+
+    const about = new Gtk.Box({orientation: Gtk.Orientation.VERTICAL, spacing: 6});
+    about.append(new Gtk.Image({
+        gicon: new Gio.FileIcon({file: dir.get_child('satchel.svg')}),
+        pixel_size: 96,
+        margin_bottom: 6,
+    }));
+    about.append(new Gtk.Label({label: metadata.name, css_classes: ['title-1']}));
+    about.append(new Gtk.Label({
+        // Translators: followed by a number, such as 1.0
+        label: `${_('Version')} ${metadata['version-name']}`,
+        css_classes: ['dim-label'],
+    }));
+    const header = new Adw.PreferencesGroup();
+    header.add(about);
+    page.add(header);
 
     const topBar = new Adw.PreferencesGroup({title: _('Top Bar')});
     topBar.add(switchRow(settings, 'show-indicator', _('Show Icon'),
