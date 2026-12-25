@@ -42,7 +42,7 @@
     </key>
     <key name="max-clip-size" type="i">
       <range min="1" max="64"/>
-      <default>16</default>
+      <default>32</default>
       <summary>Largest clip to keep, in MiB</summary>
     </key>
     <key name="private-mode" type="b">
