@@ -110,7 +110,7 @@
 ## Quality bar
 
 - A README with real screenshots.
-- Automated unit and headless Shell tests.
+- Automated unit and headless Shell tests, and tests of the release files. GitHub runs all of them for each change.
 - No Satchel warnings in the Shell log.
 - A changelog, contributing guide, security policy, and issue and pull request templates.
 - Code that meets the standards in `CONTRIBUTING.md`, checked in a review before each release.
@@ -164,7 +164,9 @@ Checked in the real Shell with real key presses and pointer events, not by calli
 - [x] Text read from the screen
 - [x] Every setting takes effect at once
 - [x] Works with the shelf helper broken and with Tesseract missing
-- [x] Turning Satchel off and on ten times leaves nothing behind and logs nothing
+- [x] Turning Satchel off and on ten times, or in the middle of something, leaves nothing behind and logs nothing
+- [x] Nothing is recorded or opened while the screen is locked
+- [x] On screens with a scale of 125% and 200%
 - [x] Popup opens in about 25 to 60 ms, 70 ms with 1000 clips; idle CPU use about zero
 - [ ] A week of daily use on a real desktop, with other extensions and the screen lock
 
