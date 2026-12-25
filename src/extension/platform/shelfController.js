@@ -88,13 +88,14 @@ export class ShelfController {
         this._dragArmed = false;
 
         this._createBadge();
-        this._loadCount().catch(logError);
+        this._loadCount();
 
         global.backend.get_dnd().connectObject(
             'dnd-enter', () => this._onDragEnter(),
             'dnd-position-change', (_dnd, x, y) => this._onDragMotion(x, y),
             'dnd-leave', () => this._onDragLeave(),
             this);
+        Main.layoutManager.connectObject('monitors-changed', () => this._centre(), this);
         global.display.connectObject('window-created',
             (_display, window) => this._onWindowCreated(window), this);
     }
@@ -103,6 +104,7 @@ export class ShelfController {
         this._cancellable.cancel();
         global.backend.get_dnd().disconnectObject(this);
         global.display.disconnectObject(this);
+        Main.layoutManager.disconnectObject(this);
         this._isOpen = false;
         this._stopHelper();
         this._previousFocus = null;

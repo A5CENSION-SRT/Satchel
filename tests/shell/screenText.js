@@ -14,7 +14,8 @@ export function run() {
         const input = new Input();
         spawnShelfClient('text', LINES.join('\n'));
         const window = await waitForWindow('text');
-        await sleep(800);
+        // With other tests running, its text can be drawn late.
+        await sleep(2500);
         const {x, y, width, height} = window.get_frame_rect();
 
         const select = async (x1, y1, x2, y2) => {

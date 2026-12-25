@@ -28,7 +28,7 @@ Shell tests run in a private headless Shell with its own settings and data, so t
 ## Code standards
 
 - **One job per module.** Parts get what they need through their constructor and don't reach into each other. Only `extension.js` connects them.
-- **Never block the desktop.** Use asynchronous calls only; no polling.
+- **Never block the desktop.** Use asynchronous calls only, and don't poll. The one exception is the paster, which waits a few seconds at most for keys to be released.
 - **Clean up.** Whatever is created in the constructor is undone in `destroy()`.
 - **Fail softly.** When an optional tool is missing, only its feature stops working, and the user is told why.
 - **Protect the clipboard.** Never log its contents or send them anywhere.

@@ -34,7 +34,8 @@ drag signals -> ShelfController -> shelf/shelf.js (separate GTK 4 process)
     id,        // string, unique
     kind,      // 'text' | 'link' | 'email' | 'phone' | 'color' | 'image' | 'files'
     text,      // plain text; for files, one path per line; for images ''
-    formats,   // [{mime, blob, size}], blob is a file name in the blob directory
+    textBlob,  // file name in the blob directory for a long text, or ''
+    formats,   // [{mime, blob, size}], the same for images and copied files
     hash,      // identifies equal content
     pinned,    // boolean
     tag,       // '' or a name; a pinned clip with a tag is a Quill entry
@@ -58,13 +59,17 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 - `async addQuill(tag, text)` -> clip, pinned and tagged. Names are unique, ignoring case, accents and spaces around them: when the name is taken, that entry gets the new text. `quillNamed(tag)` -> clip or null, so that callers can ask first.
 - `remove(id)`, `setPinned(id, pinned)`, `setTag(id, tag)` (a tag pins the clip; unpinning clears the tag), `setText(id, text)`, `move(id, delta)` (within its pinned/unpinned group), `touch(id)` (used now; unpinned go to the top), `clearUnpinned()`, `setHistoryLimit(n)`, `get(id)`
 - `async addNote(text)` -> clip, pinned, with `note` set.
-- `remove(id)` and `clearUnpinned()` can be undone for 5 minutes: `canUndo`, and `undo()` -> ids of the clips that came back, with pin, tag, place and files. Each removal is one step, newest first. After that, and in `destroy()`, the files are deleted. A clip dropped by the history limit or by auto-clear can't be brought back.
+- `remove(id)` and `clearUnpinned()` can be undone for 5 minutes: `canUndo`, and `undo()` -> ids of the clips that came back, with pin, tag, place and files. Each removal is one step, newest first. After that the files are deleted. The index keeps removed clips too, because the Shell turns extensions off while the screen is locked. A clip dropped by the history limit or by auto-clear can't be brought back.
 - `setAutoClearDays(n)`: drops unpinned clips not used for `n` days, 0 for never. One timer, set for the next clip to expire; none when there is nothing to do.
 - `async readFormats(id)` -> `[{mime, bytes}]`
 - `blobPath(id, mimePrefix)` -> absolute path or null, for thumbnails
 - `connect(callback)` -> handler id, called after every change; `disconnect(id)`
 - `async flush()`; saves are debounced (500 ms) and atomic. `destroy()` starts a final save.
 - `detectKind(text, mimes)` exported.
+
+### lib/clipFiles.js, lib/content.js
+- `ClipFiles` reads and writes the index and the blobs. A damaged index is set aside for a week; `store.isDamaged` tells.
+- `content.js` tells the kind of copied content, its files, and whether two are the same.
 
 ### lib/search.js
 - `export function search({query, scope, first, clips, emoji, limit = 60, tabs})` -> `[{type: 'clip'|'quill'|'emoji', clip?, emoji?}]`
@@ -93,7 +98,7 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 
 ### platform/clipboardMonitor.js — `export class ClipboardMonitor`
 - `new ClipboardMonitor({onClip, isPaused, maxBytes})`; `onClip({text, formats, app})`, `app` being the name of the focused app or ''. `isPaused` is a function called at copy time; `maxBytes` is a number and can be set later as a property.
-- Reads all useful formats of one copy: text, HTML, RTF, one best image format, `text/uri-list`, `x-special/gnome-copied-files`. Drops copies that carry a password manager's secret mark. A newer copy cancels the reading of the older one.
+- Reads the formats of one copy that can be pasted again: text, one best image format, `text/uri-list`, `x-special/gnome-copied-files`. Drops copies that carry a password manager's secret mark. A newer copy cancels the reading of the older one.
 - `async setClip([{mime, bytes}])` puts the most useful format on the clipboard without it being recorded again. Files are offered under the plain text names too, so that text fields get their address.
 
 ### platform/paster.js — `export class Paster`
@@ -143,7 +148,7 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 - GTK 4 GJS program (`gjs -m`). Reads commands and writes events as JSON lines on stdin/stdout. Holds links to files, and saves dropped images that have no file in `~/.local/share/satchel/shelf/`. Contents survive a restart, in `shelf.json`. Items leave the shelf as copies; originals are never moved.
 
 ### service.js — `export class Service`
-- `new Service({store})` exports D-Bus object `/org/gnome/Shell/Extensions/Satchel`, interface `org.gnome.Shell.Extensions.Satchel`, on the Shell's connection, so `prefs.js` can manage Quill entries without touching the files: `ListQuills() -> a(sss)` (id, tag, text), `AddQuill(ss) -> s`, `UpdateQuill(sss)`, `RemoveQuill(s)`, `ClearHistory()`, signal `Changed`.
+- `new Service({store})` exports D-Bus object `/org/gnome/Shell/Extensions/Satchel`, interface `org.gnome.Shell.Extensions.Satchel`, on the Shell's connection, so `prefs.js` can manage Quill entries without touching the files: `ListQuills() -> a(sss)` (id, tag, text), `AddQuill(ss) -> s`, `UpdateQuill(sss)`, `RemoveQuill(s)`, `ClearHistory()`, signal `Changed`. It answers only the owner of `org.gnome.Shell.Extensions`, the process that shows extension settings.
 
 ### prefs.js
 - Libadwaita pages as listed under Settings in `PLAN.md`.

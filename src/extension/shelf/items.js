@@ -73,15 +73,16 @@ export class ShelfItems {
 
     remove(uris) {
         this.uris = this.uris.filter(uri => !uris.includes(uri));
-        uris.forEach(uri => this._deleteImage(uri));
+        uris.forEach(uri => this._trashImage(uri));
         this._save();
     }
 
-    // Only images saved by addImage() are deleted, never the user's own files.
-    _deleteImage(uri) {
+    // Only images saved by addImage(), never the user's own files. They go to the
+    // trash, as there may be no other copy.
+    _trashImage(uri) {
         const path = Gio.File.new_for_uri(uri).get_path();
         if (path && GLib.path_get_dirname(path) === this._imageDir)
-            GLib.unlink(path);
+            Gio.File.new_for_path(path).trash(null);
     }
 
     _save() {

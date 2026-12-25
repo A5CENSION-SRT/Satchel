@@ -187,6 +187,7 @@ export class Paster {
             // Lets a pending paste() finish instead of waiting for ever.
             this._wake();
         }
+        // Removes the device now, and not when it is garbage collected.
         this._keyboard.run_dispose();
         this._keyboard = null;
     }

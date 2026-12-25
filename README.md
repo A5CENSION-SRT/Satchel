@@ -17,7 +17,7 @@ One popup for your clipboard, saved snippets and emoji, and a shelf for files yo
 
 ## Privacy
 
-Everything stays on your computer. Satchel makes no network connections and never logs what you copy. Copies that a password manager marks as secret are left out, and private mode stops recording altogether.
+Everything stays on your computer. Satchel makes no network connections, answers no other apps, and never logs what you copy. Copies that a password manager marks as secret are left out, and private mode stops recording altogether.
 
 The history is stored in `~/.local/share/satchel`, readable only by you, but **not encrypted**.
 
@@ -80,7 +80,7 @@ They can be changed in the settings. Ubuntu's own emoji picker also uses Super+.
 |---|---|
 | Up, Down, Enter | Choose and paste |
 | Alt+1 to Alt+9 | Paste one of the first nine |
-| Shift+Enter | Paste as plain text |
+| Shift+Enter | Paste copied files as their paths |
 | Ctrl+C | Only copy |
 | Tab, Shift+Tab | Next or previous tab |
 | Ctrl+F | Filter, or type `image:`, `link:`, `note:` and so on |

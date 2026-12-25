@@ -14,8 +14,9 @@ foreach name : [
   test(name, files('shell/run.sh'),
     args: [files('shell' / name + '.js'), meson.project_build_root()],
     suite: 'shell',
-    # IBus has to notice a changed setting, which takes a file monitor.
-    is_parallel: name not in ['shortcuts', 'stress'],
+    # In these, IBus has to notice a changed setting, which takes a file monitor,
+    # or time is measured.
+    is_parallel: name not in ['extension', 'shortcuts', 'stress'],
     # Meson would fill freed memory otherwise, which spoils the time measurements.
     env: {'MALLOC_PERTURB_': '0'},
     timeout: 150,

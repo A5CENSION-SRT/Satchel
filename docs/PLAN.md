@@ -20,7 +20,7 @@
 - With Blur my Shell installed, the popup takes on its blur for menus, with the user's own pipeline. Text stays readable over any window. A setting turns this off for Satchel.
 - Everything lines up on the same left and right edges, with or without a scroll bar. The popup is only as tall as its content needs.
 - An exact Quill name always ranks first.
-- Arrows move, Tab changes tab, Enter pastes and copies, Shift+Enter pastes as plain text, Ctrl+P pins, Ctrl+F filters, Ctrl+Home and Ctrl+End go to the first and last item.
+- Arrows move, Tab changes tab, Enter pastes and copies, Shift+Enter pastes copied files as their paths, Ctrl+P pins, Ctrl+F filters, Ctrl+Home and Ctrl+End go to the first and last item.
 
 **Clipboard**: text, images, files, links, colours and emoji. Pins, tags, reordering, private mode and merged duplicates. Entries marked secret by password managers are skipped.
 
@@ -40,7 +40,8 @@
 **Undo**: a deleted clip can be brought back for 5 minutes, with Ctrl+Z in the popup or an Undo button.
 
 - It returns with its pin, name, place and image. Clearing the history can be undone too.
-- After 5 minutes it is deleted from disk for good. Clips still waiting when the session ends are deleted at the next start.
+- After 5 minutes it is deleted from disk for good, or at the next start when the computer was off by then. Locking the screen changes nothing.
+- Removing the name of a Quill entry, or replacing its text, can be undone too.
 - The timer runs only while something is waiting to be deleted.
 
 **Filters**: `text:`, `link:`, `email:`, `phone:`, `color:`, `image:`, `file:`, `note:` and `pinned:` at the start of a search show only that kind, and can be combined with search words. A filter button offers the same choices to the mouse.
@@ -132,7 +133,7 @@ A list of excluded apps (copies marked secret by password managers are still ski
 Checked in the real Shell with real key presses and pointer events, not by calling functions:
 
 - [ ] Each of the five shortcuts does its job, still works after being changed in settings, and stops when cleared
-- [ ] Text, rich text, links, email addresses, phone numbers, colours, images and files are recorded, labelled and pasted back intact
+- [ ] Text, links, email addresses, phone numbers, colours, images and files are recorded, labelled and pasted back intact
 - [ ] Pasting into a GTK app, a browser and a terminal
 - [ ] Every popup key, and the same actions with the mouse
 - [ ] Popup at the text cursor, at the pointer, at screen edges and on a second monitor

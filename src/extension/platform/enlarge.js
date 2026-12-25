@@ -1,3 +1,4 @@
+#!/usr/bin/env -S gjs -m
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Scales the PNG on stdin to the given width and height and writes it to

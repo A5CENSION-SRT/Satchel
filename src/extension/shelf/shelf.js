@@ -1,3 +1,4 @@
+#!/usr/bin/env -S gjs -m
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The shelf window. It runs as its own process because dropped files are only
