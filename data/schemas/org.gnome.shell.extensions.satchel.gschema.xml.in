@@ -109,5 +109,9 @@
       <default>true</default>
       <summary>Paste a chosen item right away, not only copy it</summary>
     </key>
+    <key name="popup-blur" type="b">
+      <default>true</default>
+      <summary>Let Blur my Shell blur the popup</summary>
+    </key>
   </schema>
 </schemalist>

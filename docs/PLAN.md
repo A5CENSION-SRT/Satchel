@@ -17,6 +17,7 @@
 - Choosing an item closes the popup and pastes at the text cursor straight away. Without a place to paste, the item is copied and a brief "Copied" says so, as it does for Ctrl+C.
 - Ctrl++ and Ctrl+- make the popup bigger and smaller, Ctrl+0 restores the default size, and Ctrl with the mouse wheel does the same. The size is remembered.
 - Changes of size, tab and selection are animated softly, in 150 ms at most, and never delay typing or pasting. With animations turned off in the system, everything changes at once.
+- With Blur my Shell installed, the popup takes on its blur for menus, with the user's own pipeline. Text stays readable over any window. A setting turns this off for Satchel.
 - Everything lines up on the same left and right edges, with or without a scroll bar. The popup is only as tall as its content needs.
 - An exact Quill name always ranks first.
 - Arrows move, Tab changes tab, Enter pastes and copies, Shift+Enter pastes as plain text, Ctrl+P pins.
@@ -78,7 +79,7 @@
 | Page | Settings |
 |---|---|
 | General | Top bar icon, tabs shown and their order |
-| Appearance | Popup width and height, position (text cursor, pointer or centre), style (system, light or dark), row density, keyboard hints, preview; with a reset button |
+| Appearance | Popup width and height, position (text cursor, pointer or centre), style (system, light or dark), row density, keyboard hints, preview, blur (shown when Blur my Shell is on); with a reset button |
 | Quill | Add, edit, search and delete entries; export and import |
 | Shortcuts | Edit or clear each shortcut, with a warning when it is already taken |
 | Clipboard | Paste directly or only copy, history size, clip size, auto-clear, private mode, clear history |

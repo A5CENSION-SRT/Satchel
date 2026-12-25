@@ -15,6 +15,7 @@ drag signals -> ShelfController -> shelf/shelf.js (separate GTK 4 process)
 - Keys typed into a Shell entry go through IBus and come back later. A handler that acts on Enter at once overtakes the letters before it, so handle only events with `FLAG_INPUT_METHOD`.
 - IBus takes Super+. for its own emoji picker while a text field has focus. Changing `hotkey` in `org.freedesktop.ibus.panel.emoji` frees it at once.
 - GJS can't implement `Meta.SelectionSource.read_async()`, so a clip goes back on the clipboard in one format, offered under several names.
+- Blur my Shell blurs any actor with the style class `popup-menu-content` below a direct child of `Main.uiGroup`, removes its background and adds `bms-popup-blurred` to it. The class `bms-popup-blur-skip` opts out, `bms-popup-blur-target` opts in.
 - When an app exits, Mutter puts its text back on the clipboard without a password manager's secret mark.
 - Call `launcher.close()` after `Meta.WaylandClient.new_subprocess()`, or the window of a stopped client stays on screen.
 - GNOME Shell 50 depends on GnomeQR (`gi://GnomeQR`), whose `generate_qr_code_async()` makes QR codes off the main thread. Its error message repeats the text, so it must not be logged or shown.
