@@ -23,11 +23,13 @@ export function run() {
 
         let onDrag = true;
         const settings = {get_boolean: () => onDrag};
+        // On the tray, but not on the icon in its middle.
+        const besideHint = Main.layoutManager.primaryMonitor.width / 2 - 140;
         const drop = async number => {
             await drag(number);
-            await moveTo(500, 70);
+            await moveTo(besideHint, 70);
             await waitFor(trayShown, 'the tray to open');
-            await moveTo(500, 90);
+            await moveTo(besideHint, 90);
             await sleep(80);
             input.button(false);
         };
@@ -48,7 +50,7 @@ export function run() {
 
         // A drag that starts next to the bar and stays there.
         shelf._onDragEnter();
-        shelf._onDragMotion(500, 60);
+        shelf._onDragMotion(besideHint, 60);
         check(!shelf._isOpen, 'a drag that starts near the bar does not open the tray');
 
         // Drag near the bar and away again. The first visible frame must
@@ -60,7 +62,7 @@ export function run() {
         });
         const started = GLib.get_monotonic_time();
         await drag(0);
-        await moveTo(500, 60);
+        await moveTo(besideHint, 60);
         await waitFor(trayShown, 'the tray to open');
         report('time from drag start to open tray (ms)', (GLib.get_monotonic_time() - started) / 1000);
         const window = tray().meta_window;
@@ -76,18 +78,18 @@ export function run() {
         check(!global.display.get_tab_list(Meta.TabList.NORMAL_ALL, null).includes(window), 'not in Alt+Tab');
         check(!Shell.AppSystem.get_default().get_running()
             .some(app => app.get_windows().includes(window)), 'not among running apps');
-        await moveTo(500, 600);
+        await moveTo(besideHint, 600);
         await waitFor(() => !tray(), 'the tray to close');
         check(true, 'the empty tray closes when the drag moves away');
         await moveTo(30, 60);
         await waitFor(trayShown, 'the tray to open');
-        for (let x = 30; x < 640; x += 5) {
+        for (let x = 30; x < Main.layoutManager.primaryMonitor.width / 2; x += 5) {
             input.move(x, 70);
             await sleep(16);
         }
         check(trayShown() && isCentred(0), 'it stays while the drag comes along the bar from the far end');
         check(!tray().meta_window.has_focus(), 'a drag does not focus the tray');
-        await moveTo(500, 600);
+        await moveTo(besideHint, 600);
         await waitFor(() => !tray(), 'the tray to close');
         input.button(false);
         await sleep(300);
@@ -337,7 +339,7 @@ export function run() {
         // Not on drag when switched off.
         onDrag = false;
         await drag(0);
-        await moveTo(500, 60);
+        await moveTo(besideHint, 60);
         await sleep(500);
         check(!tray(), 'the setting switches opening on drag off');
         input.button(false);
