@@ -12,6 +12,8 @@ Gio._promisify(GdkPixbuf.Pixbuf, 'get_file_info_async', 'get_file_info_finish');
 
 const PRIORITY = GLib.PRIORITY_DEFAULT;
 const SAVE_DELAY = 500;
+// After a save that failed, for example because the disk was full.
+const RETRY_DELAY = 60 * 1000;
 const UNDO_TIME = 5 * 60 * 1000;
 const DAY = 24 * 60 * 60 * 1000;
 // The index is written after every change, so longer texts have their own file.
@@ -29,8 +31,8 @@ function enqueue(task) {
 }
 
 export class Store {
-    // dir is the path of the directory to keep everything in; undoTime is in ms.
-    constructor({dir, historyLimit = 100, undoTime = UNDO_TIME}) {
+    // dir is the path of the directory to keep everything in; the times are in ms.
+    constructor({dir, historyLimit = 100, undoTime = UNDO_TIME, retryDelay = RETRY_DELAY}) {
         this.clips = [];
         // Whether load() found an index that it could not read.
         this.isDamaged = false;
@@ -38,6 +40,9 @@ export class Store {
         this._historyLimit = historyLimit;
         this._maxAge = Infinity;
         this._undoTime = undoTime;
+        this._retryDelay = retryDelay;
+        // Entries whose text can't be read now. They are kept for a later start.
+        this._unreadable = [];
         // What undo() can bring back, oldest first.
         this._removals = [];
         this._callbacks = new Map();
@@ -70,17 +75,21 @@ export class Store {
             const {index, blobs, isDamaged} = await this._files.open();
             this.isDamaged = isDamaged;
             this.clips = await this._readClips(index?.clips ?? [], blobs);
-            for (const {clips, order, deadline} of index?.removals ?? []) {
+            const removals = Array.isArray(index?.removals) ? index.removals : [];
+            for (const removal of removals) {
                 // The clock may have been changed since.
-                if (deadline > Date.now() && deadline <= Date.now() + this._undoTime) {
+                if (Array.isArray(removal?.clips) && Array.isArray(removal.order) &&
+                    removal.deadline > Date.now() &&
+                    removal.deadline <= Date.now() + this._undoTime) {
                     this._removals.push(
-                        {clips: await this._readClips(clips, blobs), order, deadline});
+                        {...removal, clips: await this._readClips(removal.clips, blobs)});
                 }
             }
             this._loaded = true;
             await this._files.deleteUnused(blobs, this._usedBlobs());
 
-            if (this._tidy())
+            // What is too old to be undone must not stay in the index either.
+            if (this._tidy() || this._removals.length < removals.length)
                 this._changed();
             else
                 this._notify();
@@ -90,8 +99,15 @@ export class Store {
     async _readClips(entries, blobs) {
         const complete = [];
         for (const entry of entries) {
-            if (blobs.has(entry?.textBlob))
-                entry.text = decode(await this._files.readBlob(entry.textBlob));
+            if (blobs.has(entry?.textBlob)) {
+                try {
+                    entry.text = decode(await this._files.readBlob(entry.textBlob));
+                } catch (e) {
+                    console.warn(`Satchel: a stored clip could not be read: ${e.message}`);
+                    this._unreadable.push(entry);
+                    continue;
+                }
+            }
             complete.push(entry);
         }
         return validClips(complete, blobs);
@@ -192,9 +208,23 @@ export class Store {
         if (!this.canUndo)
             return [];
         const {clips, order} = this._removals.pop();
-        // One that was only changed is still there.
         const ids = clips.map(({id}) => id);
-        this._discard(this.clips.filter(({id}) => ids.includes(id)));
+        // One that was only changed is still there. A text that it got since then
+        // goes to the history, so that it is not lost instead.
+        for (const {id, hash} of clips) {
+            const current = this.get(id);
+            if (!current)
+                continue;
+            if (current.hash === hash || this._findEqual(current.hash) !== current) {
+                this._discard([current]);
+            } else {
+                Object.assign(current, {
+                    id: GLib.uuid_string_random(), pinned: false, tag: '', note: false,
+                    used: Date.now(),
+                });
+                this._place(current);
+            }
+        }
         // Backwards, so that the clip that came after each one is already there.
         for (const clip of clips.toReversed())
             this._bringBack(clip, order);
@@ -215,6 +245,8 @@ export class Store {
             clip.note = false;
             // Otherwise an old one would be cleared at once.
             clip.used = Date.now();
+            this._discard(this.clips.filter(other =>
+                other !== clip && !other.pinned && other.hash === clip.hash));
         }
         this._place(clip);
         this._changed();
@@ -463,9 +495,13 @@ export class Store {
         this._tidy();
         this._dirty = true;
         this._notify();
+        this._saveIn(SAVE_DELAY);
+    }
+
+    _saveIn(delay) {
         if (this._saveId || this._destroyed)
             return;
-        this._saveId = GLib.timeout_add(PRIORITY, SAVE_DELAY, () => {
+        this._saveId = GLib.timeout_add(PRIORITY, delay, () => {
             this._saveId = 0;
             this.flush().catch(logSaveError);
             return GLib.SOURCE_REMOVE;
@@ -487,12 +523,13 @@ export class Store {
             await this._writeLongTexts();
             await this._files.writeIndex({
                 version: 1,
-                clips: this.clips.map(toEntry),
+                clips: [...this.clips.map(toEntry), ...this._unreadable],
                 removals: this._removals.map(
                     removal => ({...removal, clips: removal.clips.map(toEntry)})),
             });
         } catch (e) {
             this._dirty = true;
+            this._saveIn(this._retryDelay);
             throw e;
         }
 
@@ -510,8 +547,8 @@ export class Store {
             if (text.length <= MAX_INDEX_TEXT || clip.textBlob)
                 continue;
             const blob = await this._files.writeBlob(encode(text));
-            // The text can have been changed while the file was written.
-            if (clip.text === text)
+            // The clip can have been changed or dropped while the file was written.
+            if (clip.text === text && this._allClips().includes(clip))
                 clip.textBlob = blob;
             else
                 this._unusedBlobs.add(blob);
@@ -524,7 +561,10 @@ export class Store {
     }
 
     _usedBlobs() {
-        return new Set(this._allClips().flatMap(blobsOf));
+        return new Set([
+            ...this._allClips().flatMap(blobsOf),
+            ...this._unreadable.map(({textBlob}) => textBlob),
+        ]);
     }
 
     async _writeBlobs(formats) {

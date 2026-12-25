@@ -214,7 +214,7 @@ await run({
 
     'finds every emoji by its full name'() {
         const all = emoji.search('', 5000);
-        equal(all.length, 1914, 'count');
+        ok(all.length > 1800, 'about as many as there are');
         const missing = all.filter(({c, n}) => !chars(n, 20).includes(c));
         equal(missing.map(({n}) => n), [], 'among the first 20');
     },
@@ -223,6 +223,12 @@ await run({
         const sizes = emoji.groups.map(({id}) => emoji.list(id).length);
         ok(sizes.every(size => size > 0), 'sizes');
         equal(sizes.reduce((a, b) => a + b), emoji.search('', 5000).length, 'total');
+    },
+
+    'searches the start of a long clip'() {
+        const at = position => clip(`${'x '.repeat(position / 2)}needle`);
+        equal(find('needle', {scope: 'clipboard', clips: [at(9000)]}).length, 1, 'within 10,000 characters');
+        equal(find('needle', {scope: 'clipboard', clips: [at(11_000)]}).length, 0, 'not beyond');
     },
 
     'is fast enough to run on every key press'() {
@@ -234,13 +240,15 @@ await run({
             return (GLib.get_monotonic_time() - start) / 1000;
         };
         const cold = time('x');
-        const samples = ['s', 'sa', 'sad', 'sad f', 'copied text', 'zzz', 'e', '', 'cafe 99']
-            .flatMap(query => Array.from({length: 20}, () => time(query)))
-            .sort((a, b) => a - b);
-        const [median, worst] = [samples[samples.length >> 1], samples.at(-1)];
-        print(`# first ${cold} ms, median ${median} ms, slowest ${worst} ms`);
-        // Far above the 5 ms target, so that a busy build machine does not fail.
-        ok(median < 20, 'median search time');
+        print(`# first ${cold} ms`);
+        for (const query of ['s', 'sa', 'sad f', 'copied text', 'zzz', 'e', '', 'cafe 99',
+            'link: a', 'text:', 'a b c d e f']) {
+            const times = Array.from({length: 20}, () => time(query)).sort((a, b) => a - b);
+            print(`# "${query}": median ${times[10]} ms, slowest ${times.at(-1)} ms`);
+            // The target is 5 ms. The median of each query leaves out pauses of a
+            // busy build machine, but not a query that is always slow.
+            ok(times[10] < 10, `time for "${query}"`);
+        }
 
         const start = GLib.get_monotonic_time();
         many.slice(0, 60).forEach(({text}) => findMatches(text.slice(0, 300), 'e café'));

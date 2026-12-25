@@ -115,6 +115,10 @@ export class ClipFiles {
             const target = this._dir.get_child(`${BROKEN_INDEX}${n ? `.${n}` : ''}`);
             try {
                 await this._index.move_async(target, Gio.FileCopyFlags.NONE, PRIORITY, null, null);
+                // Moving keeps the old time, but the week starts now.
+                const info = new Gio.FileInfo();
+                info.set_modification_date_time(GLib.DateTime.new_now_utc());
+                await target.set_attributes_async(info, Gio.FileQueryInfoFlags.NONE, PRIORITY, null);
                 return;
             } catch (e) {
                 if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))

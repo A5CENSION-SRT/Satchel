@@ -51,6 +51,7 @@ await run({
         equal(applyAction('title-case', text("don't PANIC, élan")),
             {text: "Don't Panic, Élan"}, 'title');
         equal(applyAction('uppercase', text('aé')), {text: 'AÉ'}, 'upper');
+        equal(applyAction('lowercase', text('AÉ Straße')), {text: 'aé straße'}, 'lower');
         equal(applyAction('trim', text('  a b \n')), {text: 'a b'}, 'trim');
     },
 
