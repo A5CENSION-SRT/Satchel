@@ -118,11 +118,6 @@ export function run() {
         for (const text of ['second line', 'first line'])
             await store.add({text, formats: []});
         await press(SUPER, Clutter.KEY_x);
-        // Below the pinned ones.
-        for (const {pinned} of store.clips) {
-            if (pinned)
-                await press(Clutter.KEY_Down);
-        }
         await press(SHIFT, Clutter.KEY_Down);
         await press(Clutter.KEY_Return);
         await sleep(300);

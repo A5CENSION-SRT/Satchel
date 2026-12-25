@@ -730,6 +730,7 @@ export class Popup {
         } else if (clip) {
             this._form.rename(clip, name, text);
             this._leaveMode(clip.id);
+            this._footer.setMessage(_('Saved to Quill'));
         } else {
             this._addQuill(name, text).catch(logError);
         }

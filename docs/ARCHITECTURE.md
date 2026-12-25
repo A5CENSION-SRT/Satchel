@@ -77,7 +77,7 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 - `export function search({query, scope, first, clips, emoji, limit = 60, tabs})` -> `[{type: 'clip'|'quill'|'emoji', clip?, emoji?}]`
 - `scope`: `'all' | 'clipboard' | 'quill' | 'emoji'`. In `'all'`, results of `first` (`'clipboard'`, or `'quill'` meaning Quill then emoji) come before the others.
 - A query can start with filters: `text: link: email: phone: color: image: file: note: pinned:`. They limit the results to clips of that kind and combine with search words. `export const FILTERS` -> `[{id, label, icon}]`, `id` being the word before the colon.
-- An exact tag match is always first, then tag prefix. A tagged clip appears once, as `quill`, unless the scope is `'clipboard'`. Case and accents are ignored; all query words must match.
+- An exact tag match is always first, then tag prefix. A tagged clip appears once, as `quill`: after the clips when `first` is `'clipboard'`, and in the scope `'clipboard'` only in answer to a query. It is a `clip` only when `tabs` leaves out Quill. Case and accents are ignored; all query words must match.
 - `export function findMatches(text, query)` -> `[[start, end]]`, the parts of `text` that match the words of the query, as string indices into the original text, sorted and not overlapping. Filters are left out.
 - `tabs` lists the sections that `'all'` may include.
 - An empty query returns the default listing for the scope or `first`.

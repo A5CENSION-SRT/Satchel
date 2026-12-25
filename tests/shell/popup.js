@@ -371,6 +371,21 @@ async function testListAndSearch(t) {
     popup.close();
 }
 
+// Quill entries stay out of the way of the clips.
+async function testQuillLast(t) {
+    const {popup} = t;
+    const types = () => popup._list.items.map(({type}) => type);
+    await t.open();
+    const start = types().indexOf('quill');
+    check(types()[0] === 'clip' && start > 0 && types().slice(start).every(type => type === 'quill'),
+        'Quill entries come after all clips');
+    await t.press('Right');
+    check(popup._scope === 'clipboard' && !types().includes('quill'), 'the Clipboard tab has none');
+    await t.type('someone');
+    check(t.item()?.type === 'quill' && t.item().clip.tag === 'email', 'but a search there finds them');
+    popup.close();
+}
+
 async function testEmoji(t) {
     const {popup} = t;
     await t.open('quill');
@@ -560,16 +575,16 @@ async function testClipCommands(t) {
     await t.click(popup._list.getCell(0));
     check(t.last().id === 'open-link' && !popup.isOpen, 'a smart action runs after closing');
     await t.open();
-    const [first] = store.clips;
+    const [first] = unpinned();
+    t.select(({clip}) => clip?.id === first);
     await t.click(popup._footer._actions);
     await t.type('move down');
     await t.click(popup._list.getCell(0));
-    check(store.clips[1].id === first.id && popup.isOpen, 'moves down from the actions menu');
+    check(unpinned()[1] === first && popup.isOpen, 'moves down from the actions menu');
     await t.press('Control_L', 'comma');
     check(t.last().prefs && !popup.isOpen, 'Ctrl+, opens the settings');
 }
 
-// Several clips at once.
 // Questions before a Quill entry goes.
 async function testConfirming(t) {
     const {popup, store} = t;
@@ -616,6 +631,7 @@ async function testConfirming(t) {
     popup.close();
 }
 
+// Several clips at once.
 async function testMarking(t) {
     const {popup, store} = t;
     const list = popup._list;
@@ -1154,7 +1170,7 @@ export function run() {
     return runTest(async () => {
         const context = await setUp();
         for (const test of [
-            testOpening, testAlignment, testListAndSearch, testEmoji, testChoosing, testRealApp,
+            testOpening, testAlignment, testListAndSearch, testQuillLast, testEmoji, testChoosing, testRealApp,
             testClipCommands, testConfirming, testMarking, testFiltersAndNotes, testQuill, testPreview, testManyClips, testSkimming, testSize,
             testQr, testSettings, testStyles, testIndicator, testDestroying,
         ]) {

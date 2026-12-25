@@ -51,7 +51,8 @@ await run({
     },
 
     'lists everything for an empty query'() {
-        equal(find('').map(({type}) => type), ['clip', 'clip', 'clip', 'clip'], 'clipboard');
+        equal(find('').map(({type}) => type), ['clip', 'clip', 'quill', 'quill'],
+            'the clipboard, and Quill after it');
         equal(find('', {first: 'quill', limit: 3}).map(({type}) => type),
             ['quill', 'quill', 'emoji'], 'quill');
         equal(find(' ', {scope: 'emoji'}).length, 60, 'emoji');
@@ -59,7 +60,11 @@ await run({
 
     'a tagged clip appears once'() {
         equal(find('example').filter(({clip: c}) => c).map(({type}) => type), ['quill'], 'all');
-        equal(find('example', {scope: 'clipboard'})[0].type, 'clip', 'clipboard scope');
+        equal(texts(find('', {scope: 'clipboard'})), ['mail the Café report', 'plain'],
+            'not in the clipboard');
+        equal(find('example', {scope: 'clipboard'}).map(({type}) => type), ['quill'],
+            'where a search finds it');
+        equal(find('', {scope: 'clipboard', tabs: ['clipboard']}).length, 4, 'Quill is off');
     },
 
     'leaves out tabs that are off'() {

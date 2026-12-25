@@ -10,7 +10,8 @@
 
 **Popup**: one popup at the text cursor (or the mouse pointer when the app does not report one), with All, Clipboard, Emoji and Quill tabs.
 
-- It opens on All, where typing searches everything. Super+X lists clips first there, Super+. lists Quill and emoji first. Any other tab limits the search to itself.
+- It opens on All, where typing searches everything. Super+X lists clips first there, and Quill entries after all of them. Super+. lists Quill and emoji first. Any other tab limits the search to itself.
+- The Clipboard tab lists no Quill entries, but a search there finds them too. With the Quill tab turned off, they are listed as pinned clips.
 - Alt+1 to Alt+9 paste one of the first nine items at once. Rows show their number.
 - The letters that match the search are highlighted.
 - With "Paste directly" turned off in settings, choosing an item only copies it.

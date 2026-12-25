@@ -141,17 +141,23 @@ export function search({
     if (isFiltered)
         clips = applyFilters(clips, filters);
 
+    const isBrowsing = words.length === 0 && !isFiltered;
     let order = [scope];
     if (scope === 'all') {
         order = first === 'quill'
             ? ['quill', 'emoji', 'clipboard'] : ['clipboard', 'quill', 'emoji'];
         order = order.filter(name => tabs.includes(name));
-        // Without a query, only show what the shortcut was meant to open.
-        if (words.length === 0 && !isFiltered)
-            order = order[0] === 'quill' ? order.filter(name => name !== 'clipboard') : [order[0]];
+        // Without a query, only show what the shortcut was meant to open. Quill
+        // entries come after the clips, so that they are not in the way.
+        if (isBrowsing) {
+            const shown = {quill: ['quill', 'emoji'], clipboard: ['clipboard', 'quill']};
+            order = order.filter(name => (shown[order[0]] ?? [order[0]]).includes(name));
+        }
+    } else if (scope === 'clipboard' && !isBrowsing && tabs.includes('quill')) {
+        order = ['clipboard', 'quill'];
     }
-    // A tagged clip is listed once, as Quill, when both are shown.
-    const untagged = order.includes('quill') ? clips.filter(clip => !clip.tag) : clips;
+    // A tagged clip belongs to Quill, and is a clip only when that tab is off.
+    const untagged = tabs.includes('quill') ? clips.filter(clip => !clip.tag) : clips;
 
     const sections = {
         clipboard: () => rankClips(untagged, 'clip', words),
