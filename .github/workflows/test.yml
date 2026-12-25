@@ -1,0 +1,27 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # The container has the GNOME version that Satchel is made for.
+    container: ubuntu:26.04
+    steps:
+      - name: Install the tools
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends \
+            ca-certificates git gir1.2-gdkpixbuf-2.0 gjs libglib2.0-bin meson ninja-build
+      - uses: actions/checkout@v4
+      - name: Build
+        run: meson setup build && meson compile -C build
+      # The Shell tests need a graphical session, so they run before a release.
+      - name: Unit tests
+        run: meson test -C build --suite unit --print-errorlogs

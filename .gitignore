@@ -1,4 +1,5 @@
 /build/
 /_build/
+/dist/
 *.shell-extension.zip
 gschemas.compiled
