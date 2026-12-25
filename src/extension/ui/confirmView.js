@@ -29,7 +29,6 @@ export class ConfirmView {
                 ellipsize: Pango.EllipsizeMode.NONE,
                 line_wrap: true,
                 line_wrap_mode: Pango.WrapMode.WORD_CHAR,
-                line_alignment: Pango.Alignment.CENTER,
             });
             label.x_align = Clutter.ActorAlign.CENTER;
             this.actor.add_child(label);

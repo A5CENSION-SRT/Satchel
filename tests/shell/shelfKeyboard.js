@@ -3,6 +3,7 @@
 // The shelf from the keyboard, and its helper process: when it stops, crashes
 // or can't run.
 
+import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 
@@ -88,6 +89,33 @@ export function run() {
         await waitFor(() => !tray(), 'the tray to close');
         check(pasted.length === 1 && pasted[0].join() === [uri(names[1]), uri(names[3])].join() &&
             target.has_focus(), 'Ctrl+Enter pastes the selected ones into the app');
+        shelf.toggle();
+        await waitFor(trayShown, 'the tray');
+        await sleep(300);
+
+        // Clicks and keys together, as in a file manager.
+        const click = async number => {
+            await moveTo(trayX + trayWidth / 2 + (number - 2.5) * 105, trayY + 85);
+            input.button(true);
+            await sleep(50);
+            input.button(false);
+            await sleep(100);
+        };
+        const holdControl = state => input._keyboard.notify_keyval(
+            GLib.get_monotonic_time(), Clutter.KEY_Control_L, state);
+        await click(4);
+        holdControl(Clutter.KeyState.PRESSED);
+        await click(1);
+        holdControl(Clutter.KeyState.RELEASED);
+        await press('Right');
+        await press('space');
+        pasted.length = 0;
+        await press('Control_L', 'Return');
+        await waitFor(() => !tray(), 'the tray to close');
+        check(pasted[0].join() === [1, 2, 4].map(number => uri(names[number])).join(),
+            'Ctrl adds a clicked item, and the arrows go on from there');
+        await moveTo(trayX + 20, trayY + 200);
+
         shelf.toggle();
         await waitFor(trayShown, 'the tray');
         await sleep(300);

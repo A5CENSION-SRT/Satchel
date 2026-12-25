@@ -148,6 +148,8 @@ async function testTabs() {
     equal(hasFocus('Quill', toggle()), true, 'the focus stays on the switch');
     row('Quill').grab_focus();
     row('Quill').activate();
+    // The switch moves first, if animations are on.
+    await waitFor(() => settings.get_strv('tabs').length === 3, 'the tab to be turned on');
     equal([settings.get_strv('tabs'), window.get_focus() === row('Quill')],
         [['emoji', 'clipboard', 'quill'], true], 'the focus stays on the row');
 

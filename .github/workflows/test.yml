@@ -4,24 +4,51 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # The container has the GNOME version that Satchel is made for.
     container: ubuntu:26.04
     steps:
-      - name: Install the tools
+      - name: Install GNOME Shell and the tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           apt-get update
           apt-get install --yes --no-install-recommends \
-            ca-certificates git gir1.2-gdkpixbuf-2.0 gjs libglib2.0-bin meson ninja-build
-      - uses: actions/checkout@v4
+            adwaita-icon-theme at-spi2-core ca-certificates dbus-daemon fonts-noto-color-emoji \
+            fonts-ubuntu gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 git gjs gnome-shell \
+            gnome-shell-extension-prefs ibus libgl1-mesa-dri libglib2.0-bin meson ninja-build \
+            procps python3-gi tesseract-ocr tesseract-ocr-eng unzip zip
+      - uses: actions/checkout@v7
+        with:
+          # The release files name the author of the first commit.
+          fetch-depth: 0
       - name: Build
-        run: meson setup build && meson compile -C build
-      # The Shell tests need a graphical session, so they run before a release.
+        run: |
+          git config --global --add safe.directory "$PWD"
+          meson setup build
+          meson compile -C build
       - name: Unit tests
         run: meson test -C build --suite unit --print-errorlogs
+      # Each one starts a private Shell without a screen.
+      - name: Shell tests
+        run: meson test -C build --suite shell --num-processes 2
+      - name: Release files
+        run: meson test -C build --suite release --num-processes 1
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs
+          path: build/meson-logs

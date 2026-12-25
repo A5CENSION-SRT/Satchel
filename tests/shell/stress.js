@@ -12,7 +12,7 @@ import System from 'system';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {check, Input, report, runTest, sleep, waitFor, waitForWindow} from './harness.js';
+import {check, isQuick, Input, report, runTest, sleep, waitFor, waitForWindow} from './harness.js';
 
 const UUID = 'satchel@a5cension-srt.github.io';
 const input = new Input();
@@ -155,7 +155,7 @@ export function run() {
             check(arrived, `${name}: arrives exactly`);
             report(`${name}: ${expected.split(' ')[0]} bytes, longest stall in ms:`,
                 {copyStall, openStall, pasteStall});
-            check(Math.max(copyStall, openStall, pasteStall) < 100, `${name}: no freeze`);
+            check(isQuick(Math.max(copyStall, openStall, pasteStall), 100), `${name}: no freeze`);
         }
 
         settings.set_int('max-clip-size', 4);
@@ -202,7 +202,7 @@ export function run() {
         await press(Clutter.KEY_Escape);
         await press(Clutter.KEY_Escape);
         report('1000 clips, longest stall in ms:', stalls);
-        check(Math.max(...Object.values(stalls)) < 100, '1000 clips: no freeze');
+        check(isQuick(Math.max(...Object.values(stalls)), 100), '1000 clips: no freeze');
 
         const ids = store.clips.map(({id}) => id).join();
         Main.extensionManager.disableExtension(UUID);

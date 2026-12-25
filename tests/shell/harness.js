@@ -28,6 +28,11 @@ export function check(condition, name) {
         failures++;
 }
 
+// For a time in ms. A server draws without a graphics card, which takes longer.
+export function isQuick(time, limit) {
+    return time < limit * (global.backend.is_rendering_hardware_accelerated() ? 1 : 6);
+}
+
 export async function waitFor(callback, name, timeout = 5000) {
     for (let waited = 0; waited < timeout; waited += 25) {
         const value = callback();

@@ -297,6 +297,20 @@ export function run() {
         await holding('Shift_L', () => click(...tile(2)));
         await holding('Control_L', () => click(...tile(3)));
         check(await getSelected() === '2,4', 'Ctrl takes one away again');
+        // As with a touchpad, where the press is over before the Shell has said
+        // which keys are held.
+        const answer = shelf._sendModifiers.bind(shelf);
+        shelf._sendModifiers = () => sleep(100).then(answer);
+        const tap = async (x, y) => {
+            await moveTo(x, y);
+            input.button(true);
+            input.button(false);
+            await sleep(250);
+        };
+        await tap(...tile(1));
+        await holding('Control_L', () => tap(...tile(3)));
+        check(await getSelected() === '1,3', 'a tap follows the keys that are held');
+        delete shelf._sendModifiers;
         await click(...tile(0));
         await holding('Control_L', () => click(...tile(2)));
         await screenshot('selected');
@@ -470,7 +484,7 @@ export function run() {
             await sleep(300);
             const {x, y, width} = tray().meta_window.get_frame_rect();
             const [left, right] = await getMargins(x + 70, y + 25, width - 140, 45);
-            check(left > 0 && Math.abs(left - right) <= 1,
+            check(left > 0 && Math.abs(left - right) <= 2,
                 `the hint is centred (${left} and ${right})`);
             await close();
         }

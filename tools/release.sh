@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Makes the files of a release in dist/:
+# usage: release.sh [DIRECTORY]
+# Makes the files of a release in DIRECTORY, or else in dist/:
 #   satchel_VERSION_all.deb               for Debian and Ubuntu
 #   satchel-VERSION.shell-extension.zip   for any distribution
 #   satchel-VERSION.store.zip             for extensions.gnome.org, which does
@@ -9,6 +10,8 @@
 #   SHA256SUMS                            of the files to download
 set -eu
 
+mkdir -p "${1:-$(dirname "$0")/../dist}"
+output=$(realpath "${1:-$(dirname "$0")/../dist}")
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -16,7 +19,9 @@ trap 'rm -rf "$work"' EXIT
 version=$(sed -n "s/^  version: '\(.*\)',$/\1/p" meson.build)
 uuid=$(sed -n "s/^uuid = '\(.*\)'$/\1/p" meson.build)
 extension=usr/share/gnome-shell/extensions/$uuid
-mkdir -p dist
+# The first commit names the author, also where Git has no user, as on a server.
+author=$(git log --reverse --format='%an <%ae>' | head -n 1)
+year=$(git log --reverse --format=%ad --date=format:%Y | head -n 1)
 
 # usage: build NAME DEFAULT_SHORTCUTS
 build() {
@@ -26,7 +31,7 @@ build() {
 
 # usage: pack NAME FILE [ZIP_OPTION...]
 pack() {
-    zip="$PWD/dist/$2"
+    zip="$output/$2"
     rm -f "$zip"
     (cd "$work/$1/$extension" && shift 2 && zip -qr -X "$zip" . "$@")
 }
@@ -44,7 +49,7 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Source: https://github.com/A5CENSION-SRT/Satchel
 
 Files: *
-Copyright: $(git log --reverse --format='%ad %an' --date=format:%Y | head -n 1)
+Copyright: $year ${author% <*}
 License: GPL-3.0-or-later
  The full text is in /usr/share/common-licenses/GPL-3.
 EOF
@@ -54,7 +59,7 @@ Version: $version
 Architecture: all
 Section: gnome
 Priority: optional
-Maintainer: $(git config user.name | sed 's/ *$//') <$(git config user.email)>
+Maintainer: $author
 Installed-Size: $(du -sk "$work/deb/usr" | cut -f 1)
 Depends: gnome-shell (>= 50), gnome-shell (<< 51~)
 Recommends: tesseract-ocr, tesseract-ocr-eng
@@ -65,7 +70,7 @@ Description: clipboard, snippets, emoji and a file shelf for GNOME
 EOF
 find "$work/deb" -type d -exec chmod 755 {} +
 find "$work/deb" -type f -exec chmod 644 {} +
-dpkg-deb --root-owner-group --build "$work/deb" "dist/satchel_${version}_all.deb" > "$work/log"
+dpkg-deb --root-owner-group --build "$work/deb" "$output/satchel_${version}_all.deb" > "$work/log"
 
-(cd dist && sha256sum "satchel_${version}_all.deb" "satchel-$version.shell-extension.zip" > SHA256SUMS)
-ls -l dist
+(cd "$output" && sha256sum "satchel_${version}_all.deb" "satchel-$version.shell-extension.zip" > SHA256SUMS)
+ls -l "$output"

@@ -368,7 +368,8 @@ export class Frame {
     }
 
     _getPanelHeight() {
-        return this._content.get_preferred_height(-1)[1] + 2 * getScale();
+        const [, width] = this._content.get_preferred_width(-1);
+        return this._content.get_preferred_height(width)[1] + 2 * getScale();
     }
 
     // The glass layer contrasts with the text colour, which the theme chooses.

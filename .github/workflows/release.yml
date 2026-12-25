@@ -1,0 +1,45 @@
+name: Release
+
+# A tag such as v0.1.0 makes a draft with the files. Publishing it stays a
+# decision of the maintainer.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  draft:
+    needs: test
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    permissions:
+      contents: write
+    steps:
+      - name: Install the tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends \
+            ca-certificates gh git libglib2.0-bin meson ninja-build zip
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Make the files
+        run: |
+          git config --global --add safe.directory "$PWD"
+          tools/release.sh
+      - name: Check the tag, and take the notes from the changelog
+        run: tools/release-notes.sh "$GITHUB_REF_NAME" > notes.md
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Satchel ${GITHUB_REF_NAME#v}" --notes-file notes.md \
+            dist/*.deb dist/*.shell-extension.zip dist/SHA256SUMS

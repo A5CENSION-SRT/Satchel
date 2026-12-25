@@ -86,7 +86,9 @@ class Shelf {
     constructor() {
         this._items = new ShelfItems(GLib.build_filenamev([GLib.get_user_data_dir(), 'satchel']));
         this._tiles = new Map();
-        this._modifiers = {shift: false, ctrl: false};
+        // Null until the Shell has answered the last press.
+        this._modifiers = null;
+        this._clickedTile = null;
         // Where a selection with Shift starts.
         this._anchor = null;
         this._buildWindow();
@@ -120,6 +122,10 @@ class Shelf {
 
     setModifiers(shift, ctrl) {
         this._modifiers = {shift, ctrl};
+        const tile = this._clickedTile;
+        this._clickedTile = null;
+        if (tile?.get_parent())
+            this._click(tile);
     }
 
     async put(uris, images) {
@@ -381,8 +387,11 @@ class Shelf {
             const tile = new Tile({
                 uri,
                 _,
-                onPress: () => send('press'),
-                onClick: () => this._select(tile),
+                onPress: () => {
+                    this._modifiers = null;
+                    send('press');
+                },
+                onClick: () => this._click(tile),
                 onOpen: () => this._open([tile]),
                 onRemove: () => this._remove([tile]),
             });
@@ -434,10 +443,25 @@ class Shelf {
     // grab_focus() would not move the cursor that the arrow keys start from.
     _focusTile(index) {
         const tile = this._grid.get_child_at_index(Math.min(index, this._tiles.size - 1));
-        if (tile && !tile.is_focus()) {
-            tile.child_focus(Gtk.DirectionType.TAB_FORWARD);
-            this._grid.unselect_child(tile);
+        if (!tile || tile.is_focus())
+            return;
+        // It changes the selection as well.
+        const selected = this._grid.get_selected_children();
+        tile.child_focus(Gtk.DirectionType.TAB_FORWARD);
+        this._grid.unselect_all();
+        selected.forEach(child => this._grid.select_child(child));
+    }
+
+    _click(tile) {
+        // The tap of a touchpad is over before the answer comes.
+        if (!this._modifiers) {
+            this._clickedTile = tile;
+            return;
         }
+        // So that the arrow keys go on from here.
+        if (this._window.is_active)
+            this._focusTile(tile.get_index());
+        this._select(tile);
     }
 
     // FlowBox's own signal for this also opens the tile.

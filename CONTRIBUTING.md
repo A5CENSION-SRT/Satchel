@@ -4,7 +4,7 @@ Bug reports, ideas and patches are welcome. For anything larger than a fix, open
 
 ## Set up
 
-You need GNOME Shell 50, Meson 1.1 or newer, Ninja and GJS.
+You need GNOME Shell 50, Meson 1.1 or newer, Ninja and GJS. The tests also need Git, zip, unzip, Tesseract and the GTK 4 bindings for Python; [test.yml](.github/workflows/test.yml) lists the packages for Ubuntu.
 
 ```sh
 meson setup build --prefix="$HOME/.local"
@@ -12,7 +12,13 @@ meson compile -C build
 meson test -C build --num-processes 3 --print-errorlogs
 ```
 
-Shell tests run in a private headless Shell with its own settings and data, so they don't touch your desktop.
+| Suite | What it checks |
+|---|---|
+| `unit` | Logic, and rules for the whole source, such as no blocking calls |
+| `shell` | The extension in a private headless Shell, with real key presses, clicks and apps |
+| `release` | The files of a release: what is in them, and that they run |
+
+Run one suite with `--suite unit`, or a single test by its name, such as `meson test -C build popup`. The private Shell has its own settings and data, so it doesn't touch your desktop. GitHub runs all suites for each pull request, in plain GNOME without a graphics card.
 
 ## How the code is organised
 
@@ -43,3 +49,16 @@ Shell tests run in a private headless Shell with its own settings and data, so t
 - Commit subjects are short and in the imperative: "Fix pasting into terminals".
 - Add a line to [CHANGELOG.md](CHANGELOG.md) when users will notice the change.
 - You must be able to explain every line you submit. extensions.gnome.org requires this too.
+
+## Versions and releases
+
+Satchel uses [semantic versioning](https://semver.org/). Until 1.0, the middle number goes up when something is added or behaves differently, and the last one for fixes. The version is set only in `meson.build`; the settings window, the packages and the tests take it from there.
+
+To release a version:
+
+1. Set the version in `meson.build`, and give it a heading with the date in `CHANGELOG.md`.
+2. Run all tests, then merge to `main`.
+3. Push a tag: `git tag -a v0.1.0 -m "Satchel 0.1.0" && git push origin v0.1.0`.
+4. GitHub tests it again and makes a draft release with the `.deb`, the `.zip` and their checksums. Read it through and publish it.
+
+`tools/release.sh` makes the same files on your computer, in `dist/`, and also the one for extensions.gnome.org.

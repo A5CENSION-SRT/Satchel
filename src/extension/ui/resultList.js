@@ -15,6 +15,8 @@ import {
 // As in stylesheet.css.
 const EMOJI_SIZE = 39;
 const OTHER_HEIGHT = 120;
+const ROW_GAP = 4;
+const COMPACT_ROW_GAP = 2;
 const SLIDE_DISTANCE = 16;
 
 // A list of rows and emoji with one selected item. Emoji share a line.
@@ -231,18 +233,20 @@ export class ResultList {
             return;
         // A hidden list has no style, and so no height.
         this.actor.show();
+        const gap = (compact ? COMPACT_ROW_GAP : ROW_GAP) * scale;
         this._heights = {
             theme,
             font,
             compact,
             scale,
-            row: this._view.measure(createSample(this._options)),
+            gap,
+            row: this._view.measure(createSample(this._options)) + gap,
             heading: this._view.measure(createHeading(_('Emoji'))),
             emoji: EMOJI_SIZE * scale,
         };
     }
 
-    // Returns [{first, items, height}], or {heading} in place of items for a heading.
+    // Returns [{first, items, height, gap}], or {heading} in place of items for a heading.
     _splitIntoLines(items) {
         const lines = [];
         items.forEach((item, index) => {
@@ -253,8 +257,10 @@ export class ResultList {
                 const heading = {
                     emoji: _('Emoji'), clip: _('Clipboard'), quill: _('Quill'),
                 }[item.type];
-                if (heading)
-                    lines.push({heading, first: index, items: [], height: this._heights.heading});
+                if (heading) {
+                    const {heading: height} = this._heights;
+                    lines.push({heading, first: index, items: [], height, gap: 0});
+                }
             }
             const line = lines.at(-1);
             if (isEmoji && above?.type === 'emoji' && line.items.length < this._columns) {
@@ -264,6 +270,7 @@ export class ResultList {
                     first: index,
                     items: [item],
                     height: this._heights[isEmoji ? 'emoji' : 'row'],
+                    gap: isEmoji ? 0 : this._heights.gap,
                 });
             }
         });

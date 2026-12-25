@@ -17,6 +17,8 @@ drag signals -> ShelfController -> shelf/shelf.js (separate GTK 4 process)
 - IBus takes Super+. for its own emoji picker while a text field has focus. Changing `hotkey` in `org.freedesktop.ibus.panel.emoji` frees it at once.
 - GJS can't implement `Meta.SelectionSource.read_async()`, so a clip goes back on the clipboard in one format, offered under several names.
 - Blur my Shell blurs any actor with the style class `popup-menu-content` below a direct child of `Main.uiGroup`, removes its background and adds `bms-popup-blurred` to it. The class `bms-popup-blur-skip` opts out, `bms-popup-blur-target` opts in.
+- The Shell imports an automation script before it listens for the end of its own start. A script that takes long to load never runs, so `tests/shell/start.js` loads the tests later.
+- Without a graphics card the Shell turns animations off, unless it runs with `--force-animations`.
 - GdkPixbuf's `*_async` loaders block the main loop for 200 to 370 ms with a 4K PNG; `get_file_info_async()` only reads the size. `St.TextureCache.load_file_async()` does not block, but never reports an unreadable file.
 - Only windows and the stage have `paint_to_content()`, which takes a picture in the same frame. Key presses bubble only to actors that are `reactive`.
 - The stage's `presented` signal can't be used from GJS; `after-update` works. One notch of a mouse wheel arrives as two events, one smooth and one with a direction.
@@ -159,7 +161,7 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 - `new ShelfController({extensionPath, settings, idleTime, onPaste, onNote, onOpenNote, onCount})`; `toggle()`, `show()`, `hide()`, `put({uris, images})`, `setNotes([{id, text}])`.
 - Shows the tray centred under the top bar when a client drag comes near it anywhere along its width, or when `clockArea.js` tells that the pointer is at the clock. Neither gives it the focus. The helper starts a few seconds after login, and is restarted at most once if it crashes.
 - `glass.js` adds a layer below the contents of the window for Blur my Shell, which looks for the class `bms-popup-blur-target` in windows as well.
-- The keyboard belongs to the app behind the tray, so the helper asks the Shell whether Shift or Ctrl is down.
+- The keyboard belongs to the app behind the tray, so the helper asks the Shell whether Shift or Ctrl is down, and a click waits for the answer.
 
 ### shelf/shelf.js
 - Notes are kept as `satchel-note:ID`, see `lib/noteUri.js`; their texts come from Satchel and are not saved here.

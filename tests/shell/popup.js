@@ -14,7 +14,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {
-    Input, check, report, runTest, sleep, spawnClient, waitFor, waitForWindow,
+    Input, check, isQuick, report, runTest, sleep, spawnClient, waitFor, waitForWindow,
 } from './harness.js';
 
 const source = Gio.File.new_for_path(GLib.getenv('SATCHEL_TEST_DIR'))
@@ -254,7 +254,7 @@ async function testOpening(t) {
         times.push(await openTimed(t, first));
     }
     // Loose, as other tests may run at the same time.
-    check(Math.max(...times) < 100, 'later openings are quick');
+    check(isQuick(Math.max(...times), 100), 'later openings are quick');
 
     await t.open();
     const {_frame: frame} = t.popup;
@@ -297,7 +297,10 @@ async function testAlignment(t) {
     check(near(columns(image.child.get_child_at_index(1)).left, columns(labels).left),
         'an image row starts its text where others do');
 
-    check(popup._list.getCell(0).height === 47, `rows have their usual height (${popup._list.getCell(0).height})`);
+    const [upper, lower] = [0, 1].map(index => popup._list.getCell(index));
+    const step = lower.get_transformed_position()[1] - upper.get_transformed_position()[1];
+    check(upper.height === 43 && step === 47,
+        `the highlights of two rows don't touch (${upper.height} of ${step})`);
     const bar = columns(popup._list.actor.get_children().find(
         child => child instanceof St.ScrollBar && child.height > child.width));
     check(bar.left >= row.right && bar.right <= panel.width,
@@ -684,6 +687,9 @@ async function testConfirming(t) {
     await t.press('Control_L', 'Shift_L', 'Delete');
     check(isAsking() && store.clips.length === before, 'clearing the history asks');
     await sleep(250);
+    const {_confirm: button} = popup._confirmView;
+    const bottomOf = actor => actor.get_transformed_position()[1] + actor.get_transformed_size()[1];
+    check(bottomOf(button) < bottomOf(popup._frame.panel), 'the page is as tall as its text needs');
     await screenshot('clear');
     await t.press('Return');
     check(store.clips.every(({pinned}) => pinned) && t.message() === 'History cleared',
@@ -924,7 +930,7 @@ async function testPreview(t) {
     await screenshot('card-text');
     const before = GLib.get_monotonic_time();
     popup._openActions();
-    check(GLib.get_monotonic_time() - before < 50000 && popup._mode === 'actions',
+    check(isQuick((GLib.get_monotonic_time() - before) / 1000, 50) && popup._mode === 'actions',
         'a 5 MB clip does not slow down the actions');
     await t.press('Escape');
 
@@ -974,7 +980,7 @@ async function testManyClips(t) {
             await sleep(150);
         }
         report(`at ${name}`, slowest);
-        check(Math.max(...Object.values(slowest)) < 60, `changes at ${name} are quick`);
+        check(isQuick(Math.max(...Object.values(slowest)), 60), `changes at ${name} are quick`);
         check(popup._list._view.builtLines.length < 25, 'few rows exist');
     }
     popup.close();
@@ -1000,7 +1006,7 @@ async function testSkimming(t) {
     work.sort((a, b) => a - b);
     const median = work[Math.floor(work.length / 2)];
     report(`skimming: median ${median} ms, longest ${work.at(-1)} ms per frame`);
-    check(t.popup._list.selected === 95 && median < 16, 'skimming keeps up with the screen');
+    check(t.popup._list.selected === 95 && isQuick(median, 16), 'skimming keeps up with the screen');
     t.popup.close();
 }
 

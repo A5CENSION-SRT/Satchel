@@ -115,7 +115,7 @@
 }
 
 .satchel-row {
-    padding: 6px 8px;
+    padding: 4px 8px;
 }
 
 .satchel-panel .satchel-row.satchel-marked {
@@ -131,7 +131,7 @@
 }
 
 .satchel-compact .satchel-row {
-    padding: 2px 8px;
+    padding: 1px 8px;
 }
 
 .satchel-compact .satchel-row-text {
@@ -288,6 +288,7 @@
 .satchel-confirm {
     padding: 16px 8px 8px;
     spacing: 6px;
+    text-align: center;
 }
 
 .satchel-confirm-title {

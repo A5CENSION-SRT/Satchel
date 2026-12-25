@@ -9,7 +9,8 @@ const MARGIN = 2;
 const EDGE_FADE = 16;
 
 // A scrolling column that builds only the lines in view. Heights are known, so every
-// line has its place from the start.
+// line has its place from the start. The `height` of a line includes its `gap`, the
+// space between its highlight and those of its neighbours.
 //
 // `create(line)` returns an object with the `actor` of a line. Lines with the spares
 // `getSignature(line)` string reuse each other. `onPlaced(built, line)` follows each
@@ -60,7 +61,8 @@ export class LineView {
             this._lines.forEach((line, number) =>
                 this._oldTops.set(this._getKey(line), this._tops[number]));
             for (const [number, {actor}] of this._built) {
-                this._oldTops.set(this._getKey(this._lines[number]), actor.y + actor.translation_y);
+                const line = this._lines[number];
+                this._oldTops.set(this._getKey(line), actor.y + actor.translation_y - line.gap / 2);
             }
         }
         for (const built of this._built.values()) {
@@ -210,8 +212,8 @@ export class LineView {
         const top = this._tops[number];
         // Spare lines are hidden.
         built.actor.show();
-        built.actor.set_position(0, top);
-        built.actor.set_size(this._width, line.height);
+        built.actor.set_position(0, top + line.gap / 2);
+        built.actor.set_size(this._width, line.height - line.gap);
         this._moveFrom(this._oldTops.get(this._getKey(line)), built.actor, top);
         this._built.set(number, built);
         this._onPlaced(built, line);

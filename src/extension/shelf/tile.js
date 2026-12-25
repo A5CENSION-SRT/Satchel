@@ -5,6 +5,8 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Graphene from 'gi://Graphene';
+import Gsk from 'gi://Gsk?version=4.0';
 import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
 
@@ -15,7 +17,9 @@ Gio._promisify(Gio.File.prototype, 'read_async');
 Gio._promisify(GdkPixbuf.Pixbuf, 'new_from_stream_at_scale_async', 'new_from_stream_finish');
 
 const TILE_WIDTH = 101;
+const ICON_SIZE = 48;
 const PREVIEW_SIZE = 64;
+const PREVIEW_RADIUS = 6;
 const ATTRIBUTES = 'standard::display-name,standard::icon,standard::content-type,thumbnail::path';
 
 export const Tile = GObject.registerClass(
@@ -55,17 +59,10 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
     }
 
     _createPreview() {
-        this._icon = new Gtk.Image({pixel_size: 48});
-        this._picture = new Gtk.Picture({
-            css_classes: ['preview'],
-            overflow: Gtk.Overflow.HIDDEN,
-            halign: Gtk.Align.CENTER,
-            valign: Gtk.Align.CENTER,
-            can_shrink: false,
-        });
+        // A Gtk.Picture would grow with the width of the tile.
+        this._icon = new Gtk.Image({pixel_size: ICON_SIZE});
         this._preview = new Gtk.Stack({height_request: PREVIEW_SIZE});
         this._preview.add_child(this._icon);
-        this._preview.add_child(this._picture);
         this._paper = new Gtk.Label({
             wrap: true,
             wrap_mode: Pango.WrapMode.WORD_CHAR,
@@ -151,33 +148,46 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
         if (this.isMissing) {
             this.add_css_class('missing');
             const [type] = Gio.content_type_guess(file.get_basename(), null);
-            this._icon.gicon = Gio.content_type_get_icon(type);
-            this._preview.visible_child = this._icon;
+            this._icon.set({gicon: Gio.content_type_get_icon(type), pixel_size: ICON_SIZE});
             return;
         }
         this.remove_css_class('missing');
-        this._icon.gicon = info.get_icon();
-        await this._loadPreview(file, info);
+        const showIcon = () => this._icon.set({gicon: info.get_icon(), pixel_size: ICON_SIZE});
+        // A picture from before stays until the new one is loaded.
+        if (this._icon.get_storage_type() !== Gtk.ImageType.PAINTABLE)
+            showIcon();
+        if (!await this._loadPreview(file, info))
+            showIcon();
     }
 
+    // Returns whether there is one.
     async _loadPreview(file, info) {
         const thumbnail = info.get_attribute_byte_string('thumbnail::path');
         if (thumbnail)
             file = Gio.File.new_for_path(thumbnail);
         else if (!info.get_content_type()?.startsWith('image/'))
-            return;
+            return false;
 
         try {
             const size = PREVIEW_SIZE * this.scale_factor;
             const stream = await file.read_async(GLib.PRIORITY_LOW, null);
             const pixbuf = await GdkPixbuf.Pixbuf.new_from_stream_at_scale_async(
                 stream, size, size, true, null);
-            this._picture.paintable = Gdk.Texture.new_for_pixbuf(pixbuf);
-            this._picture.set_size_request(
-                pixbuf.width / this.scale_factor, pixbuf.height / this.scale_factor);
-            this._preview.visible_child = this._picture;
+            this._icon.set({paintable: this._createPaintable(pixbuf), pixel_size: PREVIEW_SIZE});
+            return true;
         } catch {
-            // The icon stays.
+            return false;
         }
+    }
+
+    // A texture alone would ask for one unit per pixel, too much on a scaled screen.
+    _createPaintable(pixbuf) {
+        const [width, height] = [pixbuf.width, pixbuf.height].map(size => size / this.scale_factor);
+        const area = new Graphene.Rect().init(0, 0, width, height);
+        const snapshot = new Gtk.Snapshot();
+        snapshot.push_rounded_clip(new Gsk.RoundedRect().init_from_rect(area, PREVIEW_RADIUS));
+        snapshot.append_texture(Gdk.Texture.new_for_pixbuf(pixbuf), area);
+        snapshot.pop();
+        return snapshot.to_paintable(new Graphene.Size().init(width, height));
     }
 });

@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
 /* TrayShape draws the background. */
 window.shelf,
 window.shelf:backdrop {
@@ -150,10 +152,6 @@ window.shelf:backdrop {
 
 .shelf .confirm {
     margin: 18px 24px 22px;
-}
-
-.shelf .preview {
-    border-radius: 6px;
 }
 
 .shelf .check {
