@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GObject from 'gi://GObject';
+import St from 'gi://St';
+
+import {PopupAnimation} from 'resource:///org/gnome/shell/ui/boxpointer.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+export const Indicator = GObject.registerClass(
+class SatchelIndicator extends PanelMenu.Button {
+    _init({settings, stack, onOpen, onCopyScreenText, onToggleShelf, openPrefs}) {
+        super._init(0.5, 'Satchel');
+
+        this._settings = settings;
+        this._stack = stack;
+
+        const box = new St.BoxLayout();
+        this._icon = new St.Icon({style_class: 'system-status-icon'});
+        this._countLabel = new St.Label({y_align: Clutter.ActorAlign.CENTER});
+        box.add_child(this._icon);
+        box.add_child(this._countLabel);
+        this.add_child(box);
+
+        this._addAction(_('Open Satchel'), onOpen);
+        this._addAction(_('Copy Text From Screen'), onCopyScreenText);
+        this._addAction(_('Shelf'), onToggleShelf);
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+        this._collectItem = new PopupMenu.PopupSwitchMenuItem(_('Collect Copies'), stack.collecting);
+        this._collectItem.connect('toggled', (_item, state) => {
+            stack.collecting = state;
+        });
+        this.menu.addMenuItem(this._collectItem);
+        this._clearItem = this.menu.addAction('', () => stack.clear());
+
+        const privateItem = new PopupMenu.PopupSwitchMenuItem(_('Private Mode'), false);
+        settings.bind('private-mode', privateItem, 'state', Gio.SettingsBindFlags.DEFAULT);
+        this.menu.addMenuItem(privateItem);
+
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this._addAction(_('Settings'), openPrefs);
+
+        settings.bind('show-indicator', this, 'visible', Gio.SettingsBindFlags.GET);
+        settings.connectObject('changed::private-mode', () => this._syncIcon(), this);
+        this._stackId = stack.connect(() => this._syncStack());
+        this.connect('destroy', () => stack.disconnect(this._stackId));
+        this._syncIcon();
+        this._syncStack();
+    }
+
+    // Closes the menu before the action runs, so that its grab does not get in
+    // the way of the popup or the screen area selection.
+    _addAction(label, callback) {
+        this.menu.addAction(label, () => {
+            this.menu.close(PopupAnimation.NONE);
+            callback();
+        });
+    }
+
+    _syncIcon() {
+        this._icon.icon_name = this._settings.get_boolean('private-mode')
+            ? 'view-conceal-symbolic' : 'edit-paste-symbolic';
+    }
+
+    _syncStack() {
+        const count = this._stack.ids.length;
+        this._collectItem.setToggleState(this._stack.collecting);
+        this._countLabel.text = `${count}`;
+        this._countLabel.visible = count > 0;
+        this._clearItem.label.text = ngettext(
+            'Clear Paste Stack (%d item)', 'Clear Paste Stack (%d items)', count).format(count);
+        this._clearItem.visible = count > 0;
+    }
+});

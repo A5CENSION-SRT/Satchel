@@ -1,0 +1,192 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+/* Colours come from the Shell theme or are neutral greys, so that the popup
+   fits whichever style the Shell uses. The size is set from the settings. */
+
+.satchel-entry {
+    margin: 2px 2px 6px;
+    border-radius: 14px;
+}
+
+.satchel-entry-icon {
+    icon-size: 16px;
+    padding: 0 6px 0 2px;
+}
+
+.satchel-tabs {
+    margin: 0 2px 6px;
+}
+
+.satchel-groups {
+    margin: 0 2px 6px;
+}
+
+.satchel-button {
+    padding: 5px 10px;
+    border-radius: 10px;
+    transition-duration: 100ms;
+}
+
+.satchel-groups .satchel-button {
+    padding: 6px;
+}
+
+.satchel-button StIcon {
+    icon-size: 16px;
+}
+
+.satchel-button:hover {
+    background-color: rgba(128, 128, 128, 0.15);
+}
+
+.satchel-button:selected {
+    background-color: rgba(128, 128, 128, 0.25);
+}
+
+.satchel-button:checked {
+    background-color: -st-accent-color;
+    color: -st-accent-fg-color;
+}
+
+/* The right side leaves room for the scroll bar. */
+.satchel-list {
+    padding: 0 10px 0 2px;
+}
+
+.satchel-row {
+    padding: 6px 10px;
+}
+
+.satchel-row-box {
+    spacing: 12px;
+}
+
+/* The icon also sets the height of a one-line row. A min-height on the row
+   would let the scroll view squeeze taller rows down to it. */
+.satchel-row-icon {
+    icon-size: 16px;
+    width: 24px;
+    height: 28px;
+}
+
+.satchel-swatch {
+    width: 22px;
+    height: 22px;
+    margin: 3px 0;
+    border-radius: 7px;
+    border: 1px solid rgba(128, 128, 128, 0.5);
+}
+
+.satchel-thumbnail {
+    width: 80px;
+    height: 48px;
+}
+
+.satchel-quill-name {
+    font-weight: bold;
+}
+
+.satchel-subtitle {
+    font-size: 0.9em;
+}
+
+.satchel-pin {
+    icon-size: 14px;
+}
+
+.satchel-tag {
+    font-size: 0.85em;
+    padding: 2px 8px;
+    border-radius: 8px;
+    background-color: rgba(128, 128, 128, 0.25);
+}
+
+.satchel-emoji {
+    width: 39px;
+    height: 39px;
+    padding: 0;
+    border-radius: 10px;
+    font-size: 22px;
+}
+
+.satchel-footer {
+    padding: 6px 2px 0 10px;
+    spacing: 4px;
+}
+
+.satchel-footer .satchel-button {
+    font-size: 0.9em;
+    padding: 4px 8px;
+}
+
+.satchel-value {
+    margin-bottom: 0;
+}
+
+.satchel-compact .satchel-row {
+    padding: 2px 10px;
+}
+
+.satchel-compact .satchel-row-icon {
+    height: 24px;
+}
+
+/* A fixed style, for people who want it to differ from the Shell. The colours
+   are the ones of the Shell's own light and dark menus. */
+.satchel-light,
+.satchel-light .popup-menu-item,
+.satchel-light .popup-menu-item:selected,
+.satchel-light StEntry,
+.satchel-light StEntry:focus {
+    color: #222226;
+}
+
+.satchel-light .popup-menu-content {
+    background-color: #fafafb;
+    border-color: #e6e6eb;
+}
+
+.satchel-light .popup-menu-item:selected {
+    background-color: #dadadf;
+}
+
+.satchel-light StEntry,
+.satchel-light StEntry:focus {
+    background-color: #e0e0e1;
+}
+
+.satchel-light StEntry StLabel.hint-text {
+    color: rgba(34, 34, 38, 0.7);
+}
+
+.satchel-dark,
+.satchel-dark .popup-menu-item,
+.satchel-dark .popup-menu-item:selected,
+.satchel-dark StEntry,
+.satchel-dark StEntry:focus {
+    color: #ffffff;
+}
+
+.satchel-dark .popup-menu-content {
+    background-color: #36363a;
+    border-color: #424247;
+}
+
+.satchel-dark .popup-menu-item:selected {
+    background-color: #545459;
+}
+
+.satchel-dark StEntry,
+.satchel-dark StEntry:focus {
+    background-color: #48484c;
+}
+
+.satchel-dark StEntry StLabel.hint-text {
+    color: rgba(255, 255, 255, 0.7);
+}
+
+/* The accent colour keeps its own text colour in both. */
+.satchel-light .satchel-button:checked,
+.satchel-dark .satchel-button:checked {
+    color: -st-accent-fg-color;
+}
