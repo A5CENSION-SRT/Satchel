@@ -16,8 +16,15 @@
 
 **Clipboard**: text, images, files, links, colours and emoji. Pins, tags, reordering, private mode and merged duplicates. Entries marked secret by password managers are skipped.
 
+- Each row names its kind: text, link, email, phone number, colour, image or files. Details follow in a second line, such as "Text, 3 lines, 142 characters, 5 min ago" or "PNG image, 1920 × 1080, 240 kB".
+- Images show a thumbnail and are labelled as images. Files show their names and count.
+- A preview of the selected clip (Ctrl+I, or the row's info button) shows the full text or a large image, with kind, size, length, formats and when it was copied and last used.
+- The source app is shown when it is known.
+- Phone numbers are recognised with or without a country code, but not dates, prices, IP addresses or other long numbers. Smart actions copy the number without spaces, or call it when an app handles `tel:` links.
+
 **Quill**: saved values found by name. A pinned clip with a tag is a Quill entry.
 
+- An empty Quill tab suggests common entries to fill in: address, email and phone number.
 - New entries can be made inside the popup without the mouse: Ctrl+N opens a name and value form, Enter saves, Esc cancels. Text already typed in the search box becomes the name.
 - When a search finds no Quill entry, the list offers "New Quill entry" as its last row.
 - Ctrl+T on a clip names it, which turns it into a Quill entry. Ctrl+E edits an entry.
@@ -92,6 +99,24 @@ A list of excluded apps (copies marked secret by password managers are still ski
 3. Quill and Emoji tabs
 4. Shelf
 5. Paste stack, smart actions, copying text from the screen
+
+## Verification checklist
+
+Checked in the real Shell with real key presses and pointer events, not by calling functions:
+
+- [ ] Each of the five shortcuts does its job, still works after being changed in settings, and stops when cleared
+- [ ] Text, rich text, links, email addresses, phone numbers, colours, images and files are recorded, labelled and pasted back intact
+- [ ] Pasting into a GTK app, a browser and a terminal
+- [ ] Every popup key, and the same actions with the mouse
+- [ ] Popup at the text cursor, at the pointer, at screen edges and on a second monitor
+- [ ] Pins, tags, order and images survive a restart
+- [ ] Private mode and secret clips record nothing
+- [ ] Shelf: drag in, drag out, keyboard use, restart, missing files
+- [ ] Text read from the screen
+- [ ] Every setting takes effect at once
+- [ ] Works with the shelf helper broken and with Tesseract missing
+- [ ] Turning Satchel off and on ten times leaves nothing behind and logs nothing
+- [ ] Popup opens in under 50 ms; idle CPU use about zero
 
 ## Publishing
 
