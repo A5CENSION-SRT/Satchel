@@ -20,6 +20,7 @@ const {Paster} = await import(`${platform}/paster.js`);
 const {Caret} = await import(`${platform}/caret.js`);
 
 const input = new Input();
+const isShiftDown = () => (global.get_pointer()[2] & Clutter.ModifierType.SHIFT_MASK) !== 0;
 
 class Client {
     constructor(mode) {
@@ -144,6 +145,7 @@ export function run() {
         editor.lines.length = 0;
         close = await usePopup();
         holdKey(Clutter.KEY_Shift_L, Clutter.KeyState.PRESSED);
+        await waitFor(isShiftDown, 'Shift to be down');
         close();
         let done = false;
         const held = paster.paste({text: '\nthree'}).then(() => (done = true));
@@ -155,6 +157,7 @@ export function run() {
         check(editor.text?.endsWith("two\\nthree'"), 'with Ctrl+V');
 
         holdKey(Clutter.KEY_Shift_L, Clutter.KeyState.PRESSED);
+        await waitFor(isShiftDown, 'Shift to be down');
         check(!await paster.paste({text: '\nnever'}), 'paste() gives up when Shift stays down');
         holdKey(Clutter.KEY_Shift_L, Clutter.KeyState.RELEASED);
 
