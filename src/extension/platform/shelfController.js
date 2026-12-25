@@ -51,9 +51,13 @@ async function getBarLook(monitor) {
     let color = node.get_background_color();
     if (color.alpha < 255) {
         // Beside the clock.
-        [color] = await new Shell.Screenshot().pick_color(
-            monitor.x + Math.round(monitor.width / 2) - 200,
-            monitor.y + Math.round(Main.panel.height / 2));
+        try {
+            [color] = await new Shell.Screenshot().pick_color(
+                monitor.x + Math.round(monitor.width / 2) - 200,
+                monitor.y + Math.round(Main.panel.height / 2));
+        } catch {
+            // The colour of the theme does as well, just less smoothly.
+        }
     }
 
     let rgb = [color.red, color.green, color.blue];

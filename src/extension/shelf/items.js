@@ -81,8 +81,14 @@ export class ShelfItems {
     // trash, as there may be no other copy.
     _trashImage(uri) {
         const path = Gio.File.new_for_uri(uri).get_path();
-        if (path && GLib.path_get_dirname(path) === this._imageDir)
-            Gio.File.new_for_path(path).trash(null);
+        if (path && GLib.path_get_dirname(path) === this._imageDir) {
+            try {
+                Gio.File.new_for_path(path).trash(null);
+            } catch (e) {
+                // It is gone already, or there is no trash; then it stays where it is.
+                printerr(`Satchel: an image was not moved to the trash: ${e.message}`);
+            }
+        }
     }
 
     _save() {

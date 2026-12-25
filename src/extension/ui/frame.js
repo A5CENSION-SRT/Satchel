@@ -28,12 +28,6 @@ function getScale() {
 
 // The content is laid out once, at the size it is going to have. Only the panel
 // around it grows or shrinks, and cuts off what is outside.
-// The words that an input method offers, and the on-screen keyboard.
-function getTypingHelpers() {
-    return [getIBusManager()._candidatePopup, Main.layoutManager.keyboardBox]
-        .filter(actor => actor);
-}
-
 function createPanel(content) {
     const clip = new St.Widget({
         layout_manager: new Clutter.FixedLayout(),
@@ -148,10 +142,8 @@ export class Frame {
 
     open() {
         Shell.util_set_hidden_from_pick(this.actor, false);
-        Main.uiGroup.set_child_above_sibling(this.actor, null);
-        // What helps with typing stays above the popup.
-        for (const helper of getTypingHelpers())
-            Main.uiGroup.set_child_above_sibling(helper, null);
+        // The words that an input method offers place themselves above the keyboard.
+        Main.uiGroup.set_child_below_sibling(this.actor, Main.layoutManager.keyboardBox);
         if (!this._grab)
             this._grab = Main.pushModal(this.actor, {actionMode: Shell.ActionMode.POPUP});
         // If it was still closing, it turns around from where it is.
@@ -345,10 +337,9 @@ export class Frame {
         }
 
         const target = global.stage.get_event_actor(event);
-        if (getTypingHelpers().some(helper => helper.contains(target))) {
-            target.event(event, false);
+        // The words can't be clicked during our grab, but are chosen with keys.
+        if (getIBusManager()._candidatePopup?.contains(target))
             return Clutter.EVENT_STOP;
-        }
         const isPress = type === Clutter.EventType.BUTTON_PRESS ||
             type === Clutter.EventType.TOUCH_BEGIN;
         if (isPress && (target === this.actor || !this.actor.contains(target))) {
