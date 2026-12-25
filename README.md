@@ -77,7 +77,13 @@ Drag something to the top bar, go to another app or workspace, and drag it out a
 
 ## Text from the screen
 
-Press **Super+Shift+X** and draw a box around text in a picture, a video or an app that does not let you select it. Satchel copies the text. This needs Tesseract, see [below](#text-recognition).
+Copy text that you can't select, such as in a picture, a paused video or a scanned document:
+
+1. Press **Super+Shift+X**.
+2. Drag a box around the text.
+3. Paste it anywhere with Ctrl+V. It is in the clipboard history too.
+
+[Tesseract](https://github.com/tesseract-ocr/tesseract), a free program that Satchel starts for this, reads the text on your computer. It runs only for the few seconds this takes, and nothing is sent anywhere. It has to be [installed](#tesseract) once. Clear printed text works best.
 
 ## More
 
@@ -135,15 +141,17 @@ meson install -C build
 gnome-extensions enable satchel@a5cension-srt.github.io
 ```
 
-### Text recognition
+### Tesseract
 
-Only copying text from the screen needs this. The `.deb` package brings it along.
+Only [copying text from the screen](#text-from-the-screen) needs it; everything else works without. The `.deb` package normally installs it along with Satchel. Otherwise:
 
-```sh
-sudo apt install tesseract-ocr
-```
+| Distribution | Command |
+|---|---|
+| Ubuntu, Debian | `sudo apt install tesseract-ocr` |
+| Fedora | `sudo dnf install tesseract` |
+| Arch Linux | `sudo pacman -S tesseract tesseract-data-eng` |
 
-Other languages are packages such as `tesseract-ocr-hin`. Choose the language in Satchel's settings.
+English is the default. For another language, install its data, such as `tesseract-ocr-hin` for Hindi on Ubuntu, and choose it in Satchel's settings under **Shelf and Text**.
 
 ## Shortcuts
 
@@ -245,4 +253,4 @@ Bug reports, ideas and patches are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) e
 
 ## License
 
-[GPL-3.0-or-later](LICENSE)
+[GPL-3.0-or-later](LICENSE). Tesseract is a separate program with its own license, Apache 2.0.
