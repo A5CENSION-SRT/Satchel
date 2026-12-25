@@ -67,6 +67,7 @@ Uses Gio and GLib only. All I/O is async.
 - `scope`: `'all' | 'clipboard' | 'quill' | 'emoji'`. In `'all'`, results of `first` (`'clipboard'`, or `'quill'` meaning Quill then emoji) come before the others.
 - A query can start with filters: `text: link: email: phone: color: image: file: note: pinned:`. They limit the results to clips of that kind and combine with search words. `export const FILTERS` -> `[{id, label, icon}]`, `id` being the word before the colon.
 - An exact tag match is always first, then tag prefix. A tagged clip appears once, as `quill`, unless the scope is `'clipboard'`. Case and accents are ignored; all query words must match.
+- `export function findMatches(text, query)` -> `[[start, end]]`, the parts of `text` that match the words of the query, as string indices into the original text, sorted and not overlapping. Filters are left out.
 - `tabs` lists the sections that `'all'` may include.
 - An empty query returns the default listing for the scope or `first`.
 
@@ -89,7 +90,7 @@ Uses Gio and GLib only. All I/O is async.
 
 ### platform/paster.js — `export class Paster`
 - `new Paster({monitor})`
-- `async paste({text, formats, plain, clipboardOnly})`: always sets the clipboard; then, once the client has focus, commits single-line text directly or simulates a paste. Terminals must not receive Ctrl+V. Images, files, multi-line text and rich text use the simulated paste. `clipboardOnly` stops after setting the clipboard.
+- `async paste({text, formats, plain, clipboardOnly})` -> whether it was pasted, not only copied: always sets the clipboard; then, once the client has focus, commits single-line text directly or simulates a paste. Terminals must not receive Ctrl+V. Images, files, multi-line text and rich text use the simulated paste. `clipboardOnly` stops after setting the clipboard.
 
 ### platform/caret.js
 - `export function getAnchor()` -> `{x, y, width, height}` in stage coordinates: the caret when it is known and inside the focused window, else the pointer.

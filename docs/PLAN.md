@@ -8,9 +8,13 @@
 
 ## Features
 
-**Popup**: one popup at the text cursor (or the mouse pointer when the app does not report one), with Clipboard, Quill and Emoji tabs.
+**Popup**: one popup at the text cursor (or the mouse pointer when the app does not report one), with All, Clipboard, Quill and Emoji tabs.
 
-- Typing searches all tabs, listing the opened tab first. Choosing a tab limits the search to it.
+- It opens on All, where typing searches everything. Super+X lists clips first there, Super+. lists Quill and emoji first. Any other tab limits the search to itself.
+- Alt+1 to Alt+9 paste one of the first nine items at once. Rows show their number.
+- The letters that match the search are highlighted.
+- Choosing an item closes the popup and pastes at the text cursor straight away. Without a place to paste, the item is copied and a brief "Copied" says so, as it does for Ctrl+C.
+- Everything lines up on the same left and right edges, with or without a scroll bar. The popup is only as tall as its content needs.
 - An exact Quill name always ranks first.
 - Arrows move, Tab changes tab, Enter pastes and copies, Shift+Enter pastes as plain text, Ctrl+P pins.
 
@@ -18,7 +22,7 @@
 
 - Each row names its kind: text, link, email, phone number, colour, image or files. Details follow in a second line, such as "Text, 3 lines, 142 characters, 5 min ago" or "PNG image, 1920 × 1080, 240 kB".
 - Images show a thumbnail and are labelled as images. Files show their names and count.
-- A preview of the selected clip (Ctrl+I, or the row's info button) shows the full text or a large image, with kind, size, length, formats and when it was copied and last used.
+- A preview beside the popup follows the selection at once, so that clips can be skimmed with the arrow keys. Ctrl+I or a button turns it on and off. It shows the full text or a large image, with kind, size, length, formats and when it was copied and last used.
 - The source app is shown when it is known.
 - Phone numbers are recognised with or without a country code, but not dates, prices, IP addresses or other long numbers. Smart actions copy the number without spaces, or call it when an app handles `tel:` links.
 
@@ -45,9 +49,9 @@
 
 **Quill backup**: export entries to a JSON file and import them again from settings. Importing adds entries, asks before replacing one with the same name, and rejects files it can't read without changing anything.
 
-**Emoji**: offline keyword search, most used first.
+**Emoji**: offline keyword search. Your most used come first, then the commonly used ones.
 
-**Shelf**: drag files and folders in at the top bar, and drag them out later. Holds links to files, not copies.
+**Shelf**: drag files and folders in at the top bar, and drag them out later. Holds links to files, not copies. It opens and closes smoothly, and the drop area lights up with an icon as a file comes close.
 
 **Paste stack**: copy several items, then paste them in order.
 
@@ -71,7 +75,7 @@
 | Page | Settings |
 |---|---|
 | General | Top bar icon, tabs shown and their order |
-| Appearance | Popup width and height, position (text cursor, pointer or centre), style (system, light or dark), row density, keyboard hints; with a reset button |
+| Appearance | Popup width and height, position (text cursor, pointer or centre), style (system, light or dark), row density, keyboard hints, preview; with a reset button |
 | Quill | Add, edit, search and delete entries; export and import |
 | Shortcuts | Edit or clear each shortcut, with a warning when it is already taken |
 | Clipboard | History size, clip size, auto-clear, private mode, clear history |
