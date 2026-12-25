@@ -1,0 +1,8 @@
+{
+  "uuid": "@uuid@",
+  "name": "Satchel",
+  "description": "Clipboard history, saved snippets, emoji and a drag-and-drop shelf. Satchel reads and writes the clipboard, and keeps its history on this computer only.",
+  "shell-version": ["50"],
+  "settings-schema": "@schema_id@",
+  "version-name": "@version@"
+}

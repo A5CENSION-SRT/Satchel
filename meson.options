@@ -1,0 +1,2 @@
+option('default_shortcuts', type: 'boolean', value: true,
+  description: 'Preset the keyboard shortcuts. Must be false for extensions.gnome.org, which forbids default clipboard shortcuts.')

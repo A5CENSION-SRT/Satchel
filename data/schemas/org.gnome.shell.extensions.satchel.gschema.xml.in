@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="@schema_id@" path="/org/gnome/shell/extensions/satchel/">
+    <key name="open-clipboard" type="as">
+      <default>@open_clipboard@</default>
+      <summary>Open the popup on the Clipboard tab</summary>
+    </key>
+    <key name="open-picker" type="as">
+      <default>@open_picker@</default>
+      <summary>Open the popup on Quill and Emoji</summary>
+    </key>
+    <key name="copy-screen-text" type="as">
+      <default>@copy_screen_text@</default>
+      <summary>Select a screen area and copy its text</summary>
+    </key>
+  </schema>
+</schemalist>
