@@ -2,40 +2,29 @@
 
 import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
-import Mtk from 'gi://Mtk';
-import Pango from 'gi://Pango';
-import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-import {actionsFor} from '../lib/actions.js';
-import {search} from '../lib/search.js';
-import {ValueField} from './quillForm.js';
+import {buildIndex} from '../lib/search.js';
+import {Commands} from './commands.js';
+import {clipTitle} from './details.js';
+import {Footer} from './footer.js';
+import {Frame, PANEL_FRAME} from './frame.js';
+import {ImageCache} from './images.js';
+import {handleKeyPress, isAlt} from './keys.js';
+import {Preview} from './preview.js';
+import {QrView} from './qrView.js';
+import {QuillForm} from './quillForm.js';
 import {ResultList} from './resultList.js';
-import {describeClip} from './rows.js';
+import {findResults} from './results.js';
+import {SearchBox} from './searchBox.js';
 import {TabBar} from './tabBar.js';
+import {WarmUp} from './warmUp.js';
 
-const ANCHOR_GAP = 6;
-const LINES_PER_PAGE = 5;
-const MAX_RESULTS = 3000;
-// Longer texts are neither transformed nor edited here, as that would block
-// the Shell for too long.
-const MAX_EDITABLE = 20000;
-
-// From stylesheet.css: padding and border of the popup, the list's own
-// padding, the least height of the parts around the list, and the size of an
-// emoji cell and of a compact row.
-const FRAME = 14;
-const LIST_PADDING = 12;
-const OTHER_HEIGHT = 80;
-const EMOJI_SIZE = 39;
-const COMPACT_ROW_HEIGHT = 28;
-
-const ENTER_KEYS = [Clutter.KEY_Return, Clutter.KEY_KP_Enter, Clutter.KEY_ISO_Enter];
-const TAB_KEYS = [Clutter.KEY_Tab, Clutter.KEY_ISO_Left_Tab];
-
+// Connects the parts of the popup and keeps its state: what is searched, and
+// which mode it is in.
 export class Popup {
     constructor({store, emojiIndex, settings, onPaste, onAction, onStack, openPrefs}) {
         this._store = store;
@@ -46,266 +35,279 @@ export class Popup {
         this._onStack = onStack;
         this._openPrefs = openPrefs;
 
-        this._grab = null;
-        this._anchor = null;
-        this._opened = 'clipboard';
+        this._first = 'clipboard';
         this._scope = 'all';
         this._emojiGroup = null;
-        // 'search', or one of these for the item in `_subject`: 'actions',
-        // 'tag' (name a clip) and 'form' (Quill entry, new without a subject).
+        // 'search', or one of these: 'filters', 'actions', 'tag' (name a clip),
+        // 'form' (Quill entry, new without a subject) and 'qr'. `_subject` is
+        // the item they are about.
         this._mode = 'search';
         this._subject = null;
-        this._actions = [];
+        // What to choose from in the modes 'filters' and 'actions'.
+        this._choices = [];
         this._savedQuery = '';
+        // Whether the card shows all that is known about any clip.
+        this._showsDetails = false;
+        this._firstFrameId = 0;
+        this._warmUp = null;
+        this._isWarm = false;
+        this._isResizing = false;
 
+        this._keyActions = this._createKeyActions();
         this._buildUi();
         this._applySettings();
         settings.connectObject('changed', () => this._onSettingsChanged(), this);
         this._storeId = store.connect(() => this._onStoreChanged());
-        Main.layoutManager.connectObject('monitors-changed', () => this.close(), this);
     }
 
     _buildUi() {
-        this.actor = new St.Widget({
-            style_class: 'popup-menu',
-            layout_manager: new Clutter.BinLayout(),
-            reactive: true,
-            visible: false,
-            accessible_role: Atk.Role.DIALOG,
-            accessible_name: 'Satchel',
+        this._images = new ImageCache({store: this._store});
+        const onKeyPress = event => handleKeyPress(event, this._mode, this._keyActions);
+        this._searchBox = new SearchBox({
+            onChanged: () => this._refresh(),
+            onKeyPress,
+            onKeyRelease: event => {
+                if (isAlt(event))
+                    this._list.showBadges(false);
+                return Clutter.EVENT_PROPAGATE;
+            },
+            onFilter: () => this._openFilters(),
         });
-        this.actor.connect('captured-event', (_actor, event) => this._onCapturedEvent(event));
-
-        this._content = new St.BoxLayout({
-            style_class: 'popup-menu-content satchel-popup',
-            orientation: Clutter.Orientation.VERTICAL,
-        });
-        this.actor.add_child(this._content);
-
-        this._entry = new St.Entry({
-            style_class: 'satchel-entry',
-            primary_icon: new St.Icon({style_class: 'satchel-entry-icon'}),
-            x_expand: true,
-        });
-        this._text = this._entry.clutter_text;
-        this._text.connect('key-press-event', (_actor, event) => this._onKeyPress(event));
-        this._textChangedId = this._text.connect('text-changed', () => this._refresh());
-        this._content.add_child(this._entry);
-
         this._tabBar = new TabBar({
             emojiIndex: this._emojiIndex,
-            // A second click on the chosen tab searches everything again.
-            onScope: scope => this._setScope(this._scope === scope ? 'all' : scope),
+            onScope: scope => this._setScope(scope),
             onGroup: group => this._setEmojiGroup(group),
         });
-        this._content.add_child(this._tabBar.tabs);
-        this._content.add_child(this._tabBar.groups);
-
         this._list = new ResultList({
-            store: this._store,
-            onSelect: () => this._syncFooter(),
-            onClick: button => {
+            images: this._images,
+            onSelect: name => this._onSelect(name),
+            onClick: (button, shift) => {
                 if (button === Clutter.BUTTON_SECONDARY)
                     this._openActions();
                 else
-                    this._activate(this._isShiftPressed());
+                    this._activate(shift);
             },
         });
-        this._content.add_child(this._list.actor);
-
-        this._value = new ValueField({onKeyPress: event => this._onKeyPress(event)});
-        this._content.add_child(this._value.actor);
-
+        this._form = new QuillForm({
+            store: this._store,
+            onKeyPress,
+            onChanged: () => this._frame.fitContent(),
+        });
+        this._qr = new QrView({onKeyPress, onResize: () => this._layOut()});
         this._placeholder = new St.Label({
+            style_class: 'satchel-placeholder',
             x_align: Clutter.ActorAlign.CENTER,
-            y_align: Clutter.ActorAlign.CENTER,
-            y_expand: true,
         });
-        this._content.add_child(this._placeholder);
-
-        this._content.add_child(this._createFooter());
-        Main.uiGroup.add_child(this.actor);
-    }
-
-    _createFooter() {
-        const footer = new St.BoxLayout({style_class: 'satchel-footer'});
-        this._status = new St.Label({
-            style_class: 'satchel-subtitle',
-            opacity: 170,
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
+        this._footer = new Footer({
+            onBack: () => this._goBack(),
+            onUndo: () => this._commands.undo(),
+            onSave: () => this._save(),
+            onActions: () => this._openActions(),
+            onPreview: () => this._togglePreview(),
+            onSettings: () => this._showSettings(),
         });
-        this._status.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        footer.add_child(this._status);
 
-        const addButton = (params, onClicked) => {
-            const button = new St.Button({
-                style_class: 'satchel-button',
-                y_align: Clutter.ActorAlign.CENTER,
-                ...params,
-            });
-            button.connect('clicked', onClicked);
-            footer.add_child(button);
-            return button;
-        };
-        this._backButton = addButton({label: _('Back')}, () => this._goBack());
-        this._saveButton = addButton({label: _('Save')}, () => this._save());
-        this._actionsButton = addButton({}, () => this._openActions());
-        this._settingsButton = addButton({
-            icon_name: 'preferences-system-symbolic',
-            accessible_name: _('Settings'),
-        }, () => this._showSettings());
-        return footer;
+        const content = new St.BoxLayout({
+            style_class: 'satchel-content',
+            orientation: Clutter.Orientation.VERTICAL,
+        });
+        for (const actor of [
+            this._searchBox.actor, this._tabBar.tabs, this._tabBar.groups, this._list.actor,
+            this._form.actor, this._qr.actor, this._placeholder, this._footer.actor,
+        ])
+            content.add_child(actor);
+
+        this._commands = new Commands({
+            store: this._store,
+            list: this._list,
+            searchBox: this._searchBox,
+            footer: this._footer,
+            onStack: this._onStack,
+            popup: {
+                paste: (item, options) => this._paste(item, options),
+                runAction: (id, clip) => {
+                    this.close();
+                    this._onAction(id, clip);
+                },
+                openQr: item => this._openQr(item),
+                openName: item => this._enterMode('tag', item, item.clip.tag),
+                openForm: item => this._openForm(item),
+                selectClip: id => this._refresh(id),
+            },
+        });
+
+        this._preview = new Preview({images: this._images});
+        this._frame = new Frame({
+            settings: this._settings,
+            content,
+            preview: this._preview,
+            onHidden: () => this._clear(),
+            onResize: step => this._resize(step),
+        });
     }
 
     get isOpen() {
-        return this._grab !== null;
+        return this._frame.isOpen;
     }
 
+    // `first` says what the All tab lists first: 'clipboard', or 'quill' for
+    // Quill entries and emoji.
     open(first, anchor) {
-        const {scopes} = this._tabBar;
-        const wanted = first === 'quill' ? ['quill', 'emoji'] : ['clipboard'];
-        this._opened = wanted.find(scope => scopes.includes(scope)) ?? scopes[0];
+        this._warmUp?.stop();
+        this._isWarm = true;
+        this._fill(first, anchor);
+        this._frame.open();
+        this._searchBox.focus();
+        // The rest can wait until the list is there.
+        this._firstFrameId = global.stage.connect('after-update', () => {
+            this._cancelRest();
+            this._list.tidy();
+            this._syncPreview();
+        });
+    }
+
+    // Finds out what to show, and lays it out.
+    _fill(first, anchor) {
+        this._first = first;
         this._scope = 'all';
         this._emojiGroup = null;
-        this._anchor = this._chooseAnchor(anchor);
+        this._showsDetails = false;
+        this._cancelRest();
+        // So that no time goes into rows of the last opening that are replaced.
+        this._list.actor.hide();
+        this._frame.prepare(anchor);
         this._setMode('search', '');
+        this._layOut();
+    }
 
-        this._place();
-        this.actor.show();
-        Main.uiGroup.set_child_above_sibling(this.actor, null);
-        if (!this._grab)
-            this._grab = Main.pushModal(this.actor, {actionMode: Shell.ActionMode.POPUP});
-        this._entry.grab_key_focus();
+    // Draws the popup once, unseen, so that the first opening is quick. To be
+    // called when the clips and the emoji are loaded.
+    prepare() {
+        const {x, y} = Main.layoutManager.primaryMonitor ?? {};
+        if (this._isWarm || x === undefined)
+            return;
+        this._isWarm = true;
+        buildIndex(this._store.clips);
+        const steps = ['clipboard', 'quill'].map(first => () => {
+            this._fill(first, {x, y, width: 1, height: 1});
+            this._frame.drawUnseen();
+        });
+        this._warmUp = new WarmUp(steps, () => this._frame.hide());
     }
 
     close() {
-        if (!this._grab)
-            return;
+        this._cancelRest();
+        this._frame.close();
+    }
 
-        const grab = this._grab;
-        this._grab = null;
-        Main.popModal(grab);
-        this.actor.hide();
-        this._list.clear();
-        this._value.text.text = '';
+    _cancelRest() {
+        if (this._firstFrameId)
+            global.stage.disconnect(this._firstFrameId);
+        this._firstFrameId = 0;
     }
 
     destroy() {
-        if (!this.actor)
+        if (!this._frame)
             return;
 
-        this.close();
         this._store.disconnect(this._storeId);
         this._settings.disconnectObject(this);
-        Main.layoutManager.disconnectObject(this);
-        this.actor.destroy();
-        this.actor = null;
+        this._warmUp?.stop();
+        this._cancelRest();
+        this._clear();
+        this._frame.destroy();
+        this._frame = null;
     }
 
-    // Settings and position
+    // Runs when the popup is out of sight, so that it keeps nothing in memory.
+    _clear() {
+        this._images.clear();
+        this._list.release();
+        this._preview.clear();
+        this._qr.clear();
+        this._form.value = '';
+    }
+
+    // Settings and size
 
     _applySettings() {
-        const width = this._settings.get_int('popup-width');
-        const height = this._settings.get_int('popup-height');
-        this._content.style = `width: ${width - FRAME}px; height: ${height - FRAME}px;`;
-        const compact = this._settings.get_string('popup-density') === 'compact';
-        this._list.columns = Math.floor((width - FRAME - LIST_PADDING) / EMOJI_SIZE);
-        this._list.batch = Math.ceil((height - OTHER_HEIGHT) /
-            (compact ? COMPACT_ROW_HEIGHT : EMOJI_SIZE));
-
-        const style = this._settings.get_string('popup-style');
-        this.actor.style_class = [
-            'popup-menu',
-            style === 'system' ? '' : `satchel-${style}`,
-            compact ? 'satchel-compact' : '',
-        ].join(' ');
-
+        this._frame.applySettings();
+        this._list.configure({
+            compact: this._settings.get_string('popup-density') === 'compact',
+            width: this._settings.get_int('popup-width') - PANEL_FRAME,
+            height: this._settings.get_int('popup-height'),
+        });
         this._tabBar.setScopes(this._settings.get_strv('tabs'));
         this._showHints = this._settings.get_boolean('show-key-hints');
-        this._actionsButton.label = this._showHints ? _('Actions  Ctrl+K') : _('Actions');
+        this._footer.setHints(this._showHints);
     }
 
     _onSettingsChanged() {
+        if (this._isResizing)
+            return;
         this._applySettings();
         if (!this.isOpen)
             return;
 
-        const {scopes} = this._tabBar;
-        if (!scopes.includes(this._opened))
-            this._opened = scopes[0];
-        if (!scopes.includes(this._scope))
+        if (!this._tabBar.scopes.includes(this._scope))
             this._scope = 'all';
         this._refreshInPlace();
-        this._place();
+        this._layOut();
     }
 
-    _chooseAnchor(anchor) {
-        if (this._settings.get_string('popup-position') !== 'pointer')
-            return anchor;
-        const [x, y] = global.get_pointer();
-        return {x, y, width: 1, height: 1};
-    }
-
-    _place() {
-        const {x, y, width, height} = this._anchor;
-        const monitor = global.display.get_monitor_index_for_rect(new Mtk.Rectangle({
-            x: Math.round(x),
-            y: Math.round(y),
-            width: Math.max(1, Math.round(width)),
-            height: Math.max(1, Math.round(height)),
-        }));
-        const area = Main.layoutManager.getWorkAreaForMonitor(
-            monitor < 0 ? Main.layoutManager.primaryIndex : monitor);
-
-        this.actor.set_size(-1, -1);
-        const [, , naturalWidth, naturalHeight] = this.actor.get_preferred_size();
-        const popupWidth = Math.min(naturalWidth, area.width);
-        const popupHeight = Math.min(naturalHeight, area.height);
-        this.actor.set_size(popupWidth, popupHeight);
-
-        let left = x;
-        let top = y + height + ANCHOR_GAP;
-        if (this._settings.get_string('popup-position') === 'center') {
-            left = area.x + (area.width - popupWidth) / 2;
-            top = area.y + (area.height - popupHeight) / 2;
-        } else if (top + popupHeight > area.y + area.height) {
-            const above = y - ANCHOR_GAP - popupHeight;
-            top = above >= area.y ? above : area.y + area.height - popupHeight;
+    // Makes the popup a tenth of its default size bigger or smaller for each
+    // step, or restores the default for 0.
+    _resize(steps) {
+        // One change of the layout is enough for both.
+        this._isResizing = true;
+        for (const name of ['popup-width', 'popup-height']) {
+            const key = this._settings.settings_schema.get_key(name);
+            const [, [min, max]] = key.get_range().recursiveUnpack();
+            const normal = key.get_default_value().unpack();
+            const size = steps === 0 ? normal
+                : this._settings.get_int(name) + steps * Math.round(normal / 10);
+            this._settings.set_int(name, Math.max(min, Math.min(size, max)));
         }
+        this._isResizing = false;
+        this._onSettingsChanged();
+    }
 
-        this.actor.set_position(
-            Math.round(Math.max(area.x, Math.min(left, area.x + area.width - popupWidth))),
-            Math.round(Math.max(area.y, top)));
+    _layOut() {
+        // A long text needs a large QR code.
+        this._frame.layOut(this._mode === 'qr' ? this._qr.side : 0);
+        this._syncFooter();
+        this._syncPreview();
     }
 
     // State
 
     _setMode(mode, text, selectedId = null) {
+        const resize = this.isOpen && [mode, this._mode].includes('qr') && mode !== this._mode;
         this._mode = mode;
-        this._text.block_signal_handler(this._textChangedId);
-        this._text.text = text;
-        this._text.unblock_signal_handler(this._textChangedId);
+        this._searchBox.replaceText(text);
         this._refresh(selectedId);
+        if (resize)
+            this._layOut();
     }
 
     _enterMode(mode, subject, text = '') {
         if (this._mode === 'search')
-            this._savedQuery = this._text.text;
+            this._savedQuery = this._searchBox.text;
         this._subject = subject;
         this._setMode(mode, text);
     }
 
     _leaveMode(selectedId = this._subject?.clip?.id) {
+        this._qr.clear();
         this._setMode('search', this._savedQuery, selectedId);
-        this._entry.grab_key_focus();
+        this._searchBox.focus();
     }
 
     _goBack() {
         if (this._mode !== 'search')
             this._leaveMode();
-        else if (this._text.text)
-            this._text.text = '';
+        else if (this._searchBox.text)
+            this._searchBox.text = '';
         else if (this._scope !== 'all')
             this._setScope('all');
         else
@@ -313,14 +315,18 @@ export class Popup {
     }
 
     _setScope(scope) {
+        const {scopes} = this._tabBar;
+        const step = scopes.indexOf(scope) - scopes.indexOf(this._scope);
         this._scope = scope;
         this._refresh();
+        this._list.slideIn(Math.sign(step));
     }
 
-    _cycleTab(step) {
+    _switchTab(step) {
         const {scopes} = this._tabBar;
-        const current = scopes.indexOf(this._scope === 'all' ? this._opened : this._scope);
-        this._setScope(scopes[(current + step + scopes.length) % scopes.length]);
+        const next = scopes.indexOf(this._scope) + step + scopes.length;
+        if (this._tabBar.tabs.visible)
+            this._setScope(scopes[next % scopes.length]);
     }
 
     _setEmojiGroup(group) {
@@ -343,8 +349,24 @@ export class Popup {
 
     _refresh(selectedId = null, fallback = 0) {
         const items = this._findItems();
-        this._syncControls(items.length === 0);
-        this._list.setItems(items, selectedId, fallback);
+        const mode = this._mode;
+        const query = mode === 'search' ? this._searchBox.text : '';
+        this._form.cancelReplacing();
+        this._searchBox.sync(mode, this._scope);
+        this._tabBar.sync({
+            visible: mode === 'search',
+            scope: this._scope,
+            showGroups: mode === 'search' && this._scope === 'emoji' && !query,
+            group: this._emojiGroup,
+        });
+        this._form.actor.visible = mode === 'form';
+        this._qr.actor.visible = mode === 'qr';
+        this._placeholder.visible = items.length === 0 && !['form', 'qr'].includes(mode);
+        this._placeholder.text = this._getEmptyText();
+
+        this._list.setItems(items, {query, selectedId, fallback});
+        this._list.actor.visible = items.length > 0;
+        this._frame.fitContent();
     }
 
     _refreshInPlace() {
@@ -352,115 +374,63 @@ export class Popup {
     }
 
     _findItems() {
-        const query = this._text.text.trim();
+        const query = this._searchBox.text.trim();
         switch (this._mode) {
         case 'form':
+        case 'qr':
             return [];
         case 'tag':
             return [{type: 'clip', clip: this._subject.clip}];
         case 'actions':
-            return this._actions.filter(
+        case 'filters':
+            return this._choices.filter(
                 ({action}) => action.label.toLowerCase().includes(query.toLowerCase()));
         default:
-            return this._search(query);
-        }
-    }
-
-    _search(query) {
-        const hasQuill = this._tabBar.scopes.includes('quill');
-
-        if (this._scope === 'emoji' && !query && this._emojiGroup !== null)
-            return this._emojiIndex.list(this._emojiGroup).map(emoji => ({type: 'emoji', emoji}));
-
-        // Without a query, only Quill is followed by something else.
-        const scope = this._scope === 'all' && !query && this._opened !== 'quill'
-            ? this._opened : this._scope;
-        const items = search({
-            query,
-            scope,
-            first: this._opened === 'clipboard' ? 'clipboard' : 'quill',
-            clips: this._store.clips,
-            emoji: this._emojiIndex,
-            limit: MAX_RESULTS,
-            tabs: this._tabBar.scopes,
-        });
-
-        const offerNew = query
-            ? ['all', 'quill'].includes(scope) && !items.some(({type}) => type === 'quill')
-            : scope === 'quill';
-        if (hasQuill && offerNew) {
-            items.push({
-                type: 'action',
-                action: {
-                    label: _('New Quill entry'),
-                    icon: 'list-add-symbolic',
-                    shortcut: this._showHints ? _('Ctrl+N') : '',
-                    run: () => this._openForm(),
-                },
+            return findResults({
+                query,
+                words: this._searchBox.words,
+                scope: this._scope,
+                group: this._emojiGroup,
+                first: this._first,
+                tabs: this._tabBar.scopes,
+                store: this._store,
+                emojiIndex: this._emojiIndex,
+                onNewQuill: name => this._openForm(null, name),
+                onKeepNote: () => this._keepNote(),
             });
         }
-        return items;
-    }
-
-    _syncControls(empty) {
-        const searching = this._mode === 'search';
-        this._tabBar.sync({
-            visible: searching,
-            scope: this._scope,
-            opened: this._opened,
-            showGroups: searching && this._scope === 'emoji' && !this._text.text,
-            group: this._emojiGroup,
-        });
-
-        const [hint, icon] = this._getEntryHint();
-        this._entry.hint_text = hint;
-        this._entry.accessible_name = hint;
-        this._entry.primary_icon.icon_name = icon;
-
-        const editing = this._mode === 'form';
-        this._value.actor.visible = editing;
-        this._list.actor.visible = !empty;
-        this._placeholder.visible = empty && !editing;
-        this._placeholder.text = this._getEmptyText();
-
-        this._backButton.visible = !searching;
-        this._saveButton.visible = editing || this._mode === 'tag';
-        this._settingsButton.visible = searching;
-    }
-
-    _getEntryHint() {
-        if (this._mode === 'tag' || this._mode === 'form')
-            return [_('Name'), 'user-bookmarks-symbolic'];
-        if (this._mode === 'actions')
-            return [_('Search actions'), 'edit-find-symbolic'];
-
-        const hints = {
-            all: _('Search everything'),
-            clipboard: _('Search Clipboard'),
-            quill: _('Search Quill'),
-            emoji: _('Search Emoji'),
-        };
-        return [hints[this._scope], 'edit-find-symbolic'];
     }
 
     _getEmptyText() {
-        if (this._text.text || this._mode !== 'search' || this._scope === 'emoji')
+        if (this._searchBox.text || this._mode !== 'search' || this._scope === 'emoji')
             return _('No results');
         if (this._settings.get_boolean('private-mode'))
             return _('Private mode is on, so copies are not recorded');
         return _('Things you copy appear here');
     }
 
-    _syncFooter(message = null) {
+    _onSelect(name) {
+        this._syncFooter();
+        this._syncPreview();
+        // The focus stays in the search box, so screen readers have to be told.
+        if (this.isOpen && name)
+            this._frame.actor.get_accessible().emit('notification', name, Atk.Live.POLITE);
+    }
+
+    _syncFooter() {
         const {item} = this._list;
-        this._actionsButton.visible = this._mode === 'search' &&
-            Boolean(item?.clip || item?.emoji);
-        this._status.text = message ?? this._getStatus(item);
+        this._footer.sync({
+            mode: this._mode,
+            hasActions: Boolean(item?.clip || item?.emoji),
+            canUndo: this._store.canUndo,
+            hasPreview: this._frame.hasCard,
+            status: this._getStatus(item),
+        });
     }
 
     _getStatus(item) {
         if (this._mode === 'actions')
-            return this._subject.emoji?.n ?? describeClip(this._subject.clip)[0];
+            return this._subject.emoji?.n ?? clipTitle(this._subject.clip);
         if (this._mode === 'search' && item?.emoji)
             return item.emoji.n;
         if (!this._showHints)
@@ -469,102 +439,118 @@ export class Popup {
             return _('Enter to save, Shift+Enter for a new line');
         if (this._mode === 'tag')
             return _('Enter to save');
-        return item?.clip ? _('Enter to paste') : '';
+        if (!item?.clip)
+            return '';
+        return this._settings.get_boolean('paste-directly')
+            ? _('Enter to paste') : _('Enter to copy');
+    }
+
+    // The card appears when it can show more than the row does.
+    _syncPreview() {
+        if (!this.isOpen || this._firstFrameId)
+            return;
+        const {item} = this._list;
+        const isWanted = this._mode === 'search' && this._frame.hasCard &&
+            (this._showsDetails ? item?.clip || item?.emoji : item?.clip && this._list.isCut);
+        if (isWanted) {
+            this._preview.show(item, this._searchBox.text, this._showsDetails);
+            this._frame.showCard(this._list.selectedY);
+        } else {
+            this._frame.hideCard();
+        }
+    }
+
+    // From the usual preview to all details, for clips without a preview too, and
+    // then to none.
+    _togglePreview() {
+        this._showsDetails = !this._showsDetails;
+        this._settings.set_boolean('show-preview', this._showsDetails);
+        this._syncPreview();
+    }
+
+    // Choices
+
+    _openChoices(mode, choices) {
+        // Each one runs back in the list, with the same item selected.
+        this._choices = choices.map(choice => ({
+            type: 'action',
+            action: {
+                ...choice,
+                run: () => {
+                    this._leaveMode();
+                    choice.run();
+                },
+            },
+        }));
+        this._enterMode(mode, this._list.item);
+    }
+
+    _openFilters() {
+        this._openChoices('filters', this._searchBox.getFilterChoices(text => {
+            this._scope = 'all';
+            this._searchBox.text = text;
+        }));
+    }
+
+    _openActions() {
+        const commands = this._commands.getAll();
+        if (this._mode === 'search' && commands.length > 0)
+            this._openChoices('actions', [...this._commands.getSmart(), ...commands]);
+    }
+
+    _createKeyActions() {
+        return {
+            goBack: () => this._goBack(),
+            activate: plain => this._activate(plain),
+            quickPick: (index, plain) => {
+                if (!this._list.items[index])
+                    return;
+                this._list.select(index);
+                this._activate(plain);
+            },
+            showNumbers: visible => this._list.showBadges(visible),
+            moveLines: step => this._list.moveLines(step),
+            moveInGrid: step => this._moveInGrid(step),
+            scrollPreview: pages => this._preview.scrollPages(pages),
+            switchTab: step => this._switchTab(step),
+            switchEmojiGroup: step => {
+                if (this._tabBar.groups.visible)
+                    this._setEmojiGroup(this._tabBar.groupBeside(this._emojiGroup, step));
+            },
+            resize: steps => this._resize(steps),
+            reorder: step => this._commands.reorder(step),
+            remove: () => {
+                if (this._searchBox.text || !this._list.item?.clip)
+                    return false;
+                this._commands.remove();
+                return true;
+            },
+            runCommand: key => {
+                const command = this._commands.getAll().find(other => other.key === key);
+                command?.run();
+                return Boolean(command);
+            },
+            undo: () => this._commands.undo(),
+            keepNote: () => this._keepNote(),
+            newQuill: () => {
+                if (this._tabBar.scopes.includes('quill'))
+                    this._openForm();
+            },
+            saveForm: shift => {
+                if (shift && this._form.isFocused)
+                    return false;
+                this._save();
+                return true;
+            },
+            switchField: () => (this._form.isFocused ? this._searchBox : this._form).focus(),
+            openActions: () => this._openActions(),
+            openFilters: () => this._openFilters(),
+            togglePreview: () => this._togglePreview(),
+            showSettings: () => this._showSettings(),
+        };
     }
 
     // Actions
-
-    _openActions() {
-        const {item} = this._list;
-        if (this._mode !== 'search' || !(item?.clip || item?.emoji))
-            return;
-
-        this._actions = this._createActions(item).map(action => ({type: 'action', action}));
-        this._enterMode('actions', item);
-    }
-
-    _createActions(item) {
-        const {clip} = item;
-        const copy = {
-            label: _('Copy'),
-            icon: 'edit-copy-symbolic',
-            shortcut: _('Ctrl+C'),
-            run: () => this._paste(item, {copyOnly: true}),
-        };
-        if (!clip)
-            return [copy];
-
-        // Runs back in the list, with the clip selected.
-        const inList = callback => () => {
-            this._leaveMode();
-            callback();
-        };
-        const smart = clip.text.length > MAX_EDITABLE ? [] : actionsFor(clip);
-        const actions = smart.map(({id, label, icon}) => ({
-            label: _(label),
-            icon,
-            run: () => {
-                this.close();
-                this._onAction(id, clip);
-            },
-        }));
-        if (clip.text) {
-            actions.push({
-                label: _('Paste as plain text'),
-                icon: 'edit-paste-symbolic',
-                shortcut: _('Shift+Enter'),
-                run: () => this._paste(item, {plain: true}),
-            });
-        }
-        actions.push(copy, {
-            label: clip.pinned ? _('Unpin') : _('Pin'),
-            icon: 'view-pin-symbolic',
-            shortcut: _('Ctrl+P'),
-            run: inList(() => this._togglePin(clip)),
-        }, {
-            label: clip.tag ? _('Rename') : _('Save to Quill'),
-            icon: 'user-bookmarks-symbolic',
-            shortcut: _('Ctrl+T'),
-            run: () => this._enterMode('tag', item, clip.tag),
-        });
-        if (this._canEdit(clip)) {
-            actions.push({
-                label: _('Edit'),
-                icon: 'document-edit-symbolic',
-                shortcut: _('Ctrl+E'),
-                run: () => this._openForm(item),
-            });
-        }
-        actions.push({
-            label: _('Add to paste stack'),
-            icon: 'list-add-symbolic',
-            shortcut: _('Ctrl+Space'),
-            run: inList(() => this._addToStack(clip)),
-        });
-        if (this._findNeighbour(-1)) {
-            actions.push({
-                label: _('Move up'),
-                icon: 'go-up-symbolic',
-                shortcut: _('Alt+Up'),
-                run: inList(() => this._reorder(-1)),
-            });
-        }
-        if (this._findNeighbour(1)) {
-            actions.push({
-                label: _('Move down'),
-                icon: 'go-down-symbolic',
-                shortcut: _('Alt+Down'),
-                run: inList(() => this._reorder(1)),
-            });
-        }
-        actions.push({
-            label: _('Remove'),
-            icon: 'user-trash-symbolic',
-            shortcut: _('Delete'),
-            run: inList(() => this._store.remove(clip.id)),
-        });
-        return actions;
-    }
 
     _activate(plain) {
         const {item} = this._list;
@@ -582,33 +568,23 @@ export class Popup {
         this._onPaste({clip, emoji, plain: plain && clip?.kind !== 'image', copyOnly});
     }
 
-    _togglePin(clip) {
-        this._store.setPinned(clip.id, !clip.pinned);
+    // With a query, Left and Right edit it. The grid takes over when Right is
+    // pressed at the end of the query, until Left reaches the first column.
+    _moveInGrid(step) {
+        if (this._list.item?.type !== 'emoji')
+            return false;
+        if (this._searchBox.text &&
+            (!this._searchBox.isCursorAtEnd || (step < 0 && this._list.isAtLineStart)))
+            return false;
+        this._list.moveInGrid(step);
+        return true;
     }
 
-    _addToStack(clip) {
-        this._onStack(clip);
-        this._syncFooter(_('Added to the paste stack'));
-    }
-
-    // The clip to trade places with. The order can only be changed in the
-    // unfiltered list, and pinned clips stay above the others.
-    _findNeighbour(step) {
-        const {items, selected, item} = this._list;
-        const neighbour = items[selected + step]?.clip;
-        if (this._text.text || !neighbour || neighbour.pinned !== item.clip?.pinned)
-            return null;
-        return neighbour;
-    }
-
-    _reorder(step) {
-        const neighbour = this._findNeighbour(step);
-        if (!neighbour)
-            return;
-        // The Quill list leaves out clips, so this can be more than one step.
-        const {clip} = this._list.item;
-        const {clips} = this._store;
-        this._store.move(clip.id, clips.indexOf(neighbour) - clips.indexOf(clip));
+    _openQr(item) {
+        this._enterMode('qr', item);
+        this._qr.actor.grab_key_focus();
+        this._qr.show(item.clip.text, clipTitle(item.clip),
+            this._settings.get_int('popup-width') - PANEL_FRAME).catch(logError);
     }
 
     _showSettings() {
@@ -616,203 +592,53 @@ export class Popup {
         this._openPrefs();
     }
 
-    // Quill entries
+    // Notes and Quill entries
 
-    _canEdit(clip) {
-        return clip.tag !== '' && clip.text !== '' && clip.text.length <= MAX_EDITABLE;
+    _keepNote() {
+        const text = this._searchBox.words;
+        if (text)
+            this._addNote(text).catch(logError);
     }
 
-    // Without an item, the form makes a new entry named after the query.
-    _openForm(item = null) {
-        this._value.text.text = item?.clip.text ?? '';
-        this._enterMode('form', item, item?.clip.tag ?? this._text.text.trim());
+    async _addNote(text) {
+        const clip = await this._store.addNote(text);
+        if (!this.isOpen || this._mode !== 'search')
+            return;
+        this._setMode('search', '', clip.id);
+        this._footer.setMessage(_('Note saved'));
+    }
+
+    // Without an item, the form makes a new entry named after the search.
+    _openForm(item = null, name = item?.clip.tag ?? this._searchBox.words) {
+        this._form.value = item?.clip.text ?? '';
+        this._enterMode('form', item, name);
+        if (name && !item)
+            this._form.focus();
     }
 
     _save() {
-        const name = this._text.text.trim();
-        if (this._mode === 'tag') {
-            const {id} = this._subject.clip;
-            this._leaveMode();
-            this._store.setTag(id, name);
-            return;
-        }
-
-        const value = this._value.text.text;
-        if (!name) {
-            this._entry.grab_key_focus();
-        } else if (!value.trim()) {
-            this._value.focus();
-        } else if (this._subject) {
-            const {id} = this._subject.clip;
-            this._leaveMode();
-            this._store.setTag(id, name);
-            this._store.setText(id, value);
+        const name = this._searchBox.text.trim();
+        const inForm = this._mode === 'form';
+        const text = inForm ? this._form.value : null;
+        const clip = this._subject?.clip;
+        if (inForm && !name) {
+            this._searchBox.focus();
+        } else if (inForm && !text.trim()) {
+            this._form.focus();
+        } else if (name && this._form.mustConfirm(name, clip)) {
+            this._footer.setWarning(_('Name is taken. Enter again replaces that entry.'));
+            this._frame.fitContent();
+        } else if (clip) {
+            this._form.rename(clip, name, text);
+            this._leaveMode(clip.id);
         } else {
-            this._addQuill(name, value).catch(logError);
+            this._addQuill(name, text).catch(logError);
         }
     }
 
-    async _addQuill(name, value) {
-        const clip = await this._store.addQuill(name, value);
+    async _addQuill(name, text) {
+        const clip = await this._form.add(name, text);
         if (this.isOpen && this._mode === 'form')
             this._leaveMode(clip.id);
-    }
-
-    // Input
-
-    _isShiftPressed() {
-        const [, , modifiers] = global.get_pointer();
-        return (modifiers & Clutter.ModifierType.SHIFT_MASK) !== 0;
-    }
-
-    _onCapturedEvent(event) {
-        const type = event.type();
-        if ((type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN) &&
-            !this.actor.contains(global.stage.get_event_actor(event))) {
-            this.close();
-            return Clutter.EVENT_STOP;
-        }
-        return Clutter.EVENT_PROPAGATE;
-    }
-
-    _onKeyPress(event) {
-        // Letters reach the entry only after a round trip through IBus. Enter has
-        // to take the same way, or it would overtake the last letters typed.
-        // The Shell sends the event again when the input method did not use it.
-        const fromInputMethod =
-            (event.get_flags() & Clutter.EventFlags.FLAG_INPUT_METHOD) !== 0;
-        if (Main.inputMethod._context && !fromInputMethod)
-            return Clutter.EVENT_PROPAGATE;
-
-        const symbol = event.get_key_symbol();
-        const state = event.get_state();
-        const ctrl = (state & Clutter.ModifierType.CONTROL_MASK) !== 0;
-        const alt = (state & Clutter.ModifierType.MOD1_MASK) !== 0;
-        const shift = (state & Clutter.ModifierType.SHIFT_MASK) !== 0;
-
-        let handled;
-        if (symbol === Clutter.KEY_Escape) {
-            this._goBack();
-            handled = true;
-        } else if (this._mode === 'form') {
-            handled = this._handleFormKey(symbol, shift);
-        } else if (this._mode === 'search' && ctrl) {
-            handled = this._handleControlKey(symbol);
-        } else {
-            handled = this._handleListKey(symbol, alt, shift);
-        }
-        return handled ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
-    }
-
-    _handleFormKey(symbol, shift) {
-        const inValue = this._value.text.has_key_focus();
-        if (ENTER_KEYS.includes(symbol)) {
-            if (inValue && shift)
-                return false;
-            this._save();
-            return true;
-        }
-        if (TAB_KEYS.includes(symbol) || (symbol === Clutter.KEY_Down && !inValue)) {
-            if (inValue)
-                this._entry.grab_key_focus();
-            else
-                this._value.focus();
-            return true;
-        }
-        return false;
-    }
-
-    _handleListKey(symbol, alt, shift) {
-        const searching = this._mode === 'search';
-        if (ENTER_KEYS.includes(symbol)) {
-            this._activate(shift);
-            return true;
-        }
-        if (TAB_KEYS.includes(symbol)) {
-            if (searching)
-                this._cycleTab(shift ? -1 : 1);
-            return true;
-        }
-
-        switch (symbol) {
-        case Clutter.KEY_Up:
-        case Clutter.KEY_Down: {
-            const step = symbol === Clutter.KEY_Up ? -1 : 1;
-            if (!alt)
-                this._list.moveLines(step);
-            else if (searching)
-                this._reorder(step);
-            return true;
-        }
-        case Clutter.KEY_Page_Up:
-            this._list.moveLines(-LINES_PER_PAGE);
-            return true;
-        case Clutter.KEY_Page_Down:
-            this._list.moveLines(LINES_PER_PAGE);
-            return true;
-        case Clutter.KEY_Left:
-            return !shift && this._moveInGrid(-1);
-        case Clutter.KEY_Right:
-            return !shift && this._moveInGrid(1);
-        case Clutter.KEY_Delete: {
-            const clip = this._list.item?.clip;
-            if (!searching || this._text.text || !clip)
-                return false;
-            this._store.remove(clip.id);
-            return true;
-        }
-        default:
-            return false;
-        }
-    }
-
-    // With a query, Left and Right edit it. The grid takes over when Right is
-    // pressed at the end of the query, until Left reaches the first column.
-    _moveInGrid(step) {
-        if (this._list.item?.type !== 'emoji')
-            return false;
-
-        const query = this._text.text;
-        if (query) {
-            const atEnd = [-1, query.length].includes(this._text.cursor_position);
-            if (!atEnd || this._text.get_selection() || (step < 0 && this._list.isAtLineStart))
-                return false;
-        }
-        this._list.moveInGrid(step);
-        return true;
-    }
-
-    _handleControlKey(symbol) {
-        if (symbol === Clutter.KEY_Page_Up || symbol === Clutter.KEY_Page_Down) {
-            if (!this._tabBar.groups.visible)
-                return false;
-            const step = symbol === Clutter.KEY_Page_Up ? -1 : 1;
-            this._setEmojiGroup(this._tabBar.groupBeside(this._emojiGroup, step));
-            return true;
-        }
-
-        const {item} = this._list;
-        const clip = item?.clip;
-        // Compare characters, as Caps Lock changes the key symbols.
-        const key = String.fromCodePoint(Clutter.keysym_to_unicode(symbol)).toLowerCase();
-        const handlers = {
-            ',': () => this._showSettings(),
-        };
-        if (this._tabBar.scopes.includes('quill'))
-            handlers['n'] = () => this._openForm();
-        if (clip || item?.emoji) {
-            handlers['c'] = () => this._paste(item, {copyOnly: true});
-            handlers['k'] = () => this._openActions();
-        }
-        if (clip) {
-            handlers['p'] = () => this._togglePin(clip);
-            handlers['t'] = () => this._enterMode('tag', item, clip.tag);
-            handlers[' '] = () => this._addToStack(clip);
-        }
-        if (clip && this._canEdit(clip))
-            handlers['e'] = () => this._openForm(item);
-
-        handlers[key]?.();
-        return key in handlers;
     }
 }

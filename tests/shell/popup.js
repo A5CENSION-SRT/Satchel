@@ -6,13 +6,16 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GnomeQR from 'gi://GnomeQR';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Input, check, report, runTest, sleep, waitFor} from './harness.js';
+import {
+    Input, check, report, runTest, sleep, spawnClient, waitFor, waitForWindow,
+} from './harness.js';
 
 const source = Gio.File.new_for_path(GLib.getenv('SATCHEL_TEST_DIR'))
     .resolve_relative_path('../../src/extension');
@@ -24,6 +27,8 @@ Extension.lookupByURL = () => ({
     gettext: text => text,
     ngettext: (one, many, n) => n === 1 ? one : many,
 });
+
+Gio._promisify(GnomeQR, 'generate_qr_code_async');
 
 const load = path => import(source.get_child(path).get_uri());
 
@@ -110,451 +115,881 @@ async function fillStore(store) {
     await store.addQuill('email', 'someone@example.com');
 }
 
-export function run() {
-    return runTest(async () => {
-        const {Store} = await load('lib/store.js');
-        const {EmojiIndex} = await load('lib/emoji.js');
-        const {PasteStack} = await load('lib/pasteStack.js');
-        const {Popup} = await load('ui/popup.js');
-        const {Indicator} = await load('ui/indicator.js');
+// Everything the tests of one area need.
+async function setUp() {
+    const [
+        {Store}, {EmojiIndex}, {PasteStack}, {Popup}, {Indicator}, {ClipboardMonitor}, {Paster},
+    ] = await Promise.all([
+        'lib/store.js', 'lib/emoji.js', 'lib/pasteStack.js', 'ui/popup.js', 'ui/indicator.js',
+        'platform/clipboardMonitor.js', 'platform/paster.js',
+    ].map(load));
 
-        // run.sh turns animations off, but scrolling should be tested with them.
-        new Gio.Settings({schema_id: 'org.gnome.desktop.interface'})
-            .set_boolean('enable-animations', true);
+    // The harness turns animations off, but they are part of what is tested.
+    new Gio.Settings({schema_id: 'org.gnome.desktop.interface'})
+        .set_boolean('enable-animations', true);
+    St.ThemeContext.get_for_stage(global.stage).get_theme()
+        .load_stylesheet(source.get_child('stylesheet.css'));
 
-        const theme = St.ThemeContext.get_for_stage(global.stage).get_theme();
-        theme.load_stylesheet(source.get_child('stylesheet.css'));
+    const store = new Store({dir: `${GLib.get_user_data_dir()}/satchel`, historyLimit: 100});
+    await store.load();
+    await fillStore(store);
+    const emojiIndex = new EmojiIndex();
+    emojiIndex.usage = {};
+    await emojiIndex.load(source.get_child('emoji.json'));
+    const settings = await loadSettings();
 
-        const store = new Store({dir: `${GLib.get_user_data_dir()}/satchel`, historyLimit: 100});
-        await store.load();
-        await fillStore(store);
-        const emojiIndex = new EmojiIndex();
-        emojiIndex.recent = [];
-        await emojiIndex.load(source.get_child('emoji.json'));
-
-        const settings = await loadSettings();
-        const calls = [];
-        const options = {
-            store,
-            emojiIndex,
-            settings,
-            onPaste: request => calls.push({modal: Main.modalCount, ...request}),
-            onAction: (id, clip) => calls.push({id, clip}),
-            onStack: clip => calls.push({stack: clip.id}),
-            openPrefs: () => calls.push({prefs: true}),
-        };
-        let popup = new Popup(options);
-        const input = new Input();
-        input.move(5, 700);
-        const anchor = {x: 300, y: 120, width: 2, height: 18};
-        const modalCount = Main.modalCount;
-        const text = () => popup._text.text;
-        const selected = () => popup._list.item;
-
-        const press = async (...keys) => {
+    const calls = [];
+    const options = {
+        store,
+        emojiIndex,
+        settings,
+        onPaste: request => calls.push({modal: Main.modalCount, ...request}),
+        onAction: (id, clip) => calls.push({id, clip}),
+        onStack: clip => calls.push({stack: clip.id}),
+        openPrefs: () => calls.push({prefs: true}),
+    };
+    const input = new Input();
+    input.move(5, 700);
+    const popup = new Popup(options);
+    const context = {
+        store, emojiIndex, settings, calls, options, popup, input,
+        Popup, PasteStack, Indicator, ClipboardMonitor, Paster,
+        anchor: {x: 300, y: 120, width: 2, height: 18},
+        modalCount: Main.modalCount,
+        last: () => calls.at(-1),
+        item: () => popup._list.item,
+        text: () => popup._searchBox.text,
+        message: () => popup._footer._status.text,
+        cellOf: matches => popup._list.getCell(popup._list.items.findIndex(matches)),
+        select: matches => popup._list.select(popup._list.items.findIndex(matches)),
+        press: async (...keys) => {
             input.press(...keys.map(key => Clutter[`KEY_${key}`]));
             await sleep(60);
-        };
-        const click = async (actor, button = Clutter.BUTTON_PRIMARY) => {
+        },
+        type: async text => {
+            await input.type(text);
+            await sleep(60);
+        },
+        click: async (actor, button = Clutter.BUTTON_PRIMARY) => {
             const [x, y] = actor.get_transformed_position();
-            input.move(x + actor.width / 2, y + actor.height / 2);
+            const [width, height] = actor.get_transformed_size();
+            input.move(x + width / 2, y + height / 2);
             await sleep(60);
             for (const state of [Clutter.ButtonState.PRESSED, Clutter.ButtonState.RELEASED])
                 input._pointer.notify_button(GLib.get_monotonic_time(), button, state);
             await sleep(80);
-        };
-        const openTimed = async first => {
-            const start = GLib.get_monotonic_time();
-            popup.open(first, anchor);
-            const opened = GLib.get_monotonic_time();
-            await new Promise(resolve => {
-                const id = global.stage.connect('after-paint', () => {
-                    global.stage.disconnect(id);
-                    resolve();
-                });
-            });
-            const painted = GLib.get_monotonic_time();
-            report(`time ${first}: open ${(opened - start) / 1000} ms, painted ${(painted - start) / 1000} ms`);
-            return (painted - start) / 1000;
-        };
-
-        // Opening
-        // The first time also loads fonts, icons and styles.
-        const seen = new Set();
-        for (const first of ['clipboard', 'quill', 'clipboard', 'quill', 'clipboard']) {
-            const time = await openTimed(first);
-            if (seen.has(first))
-                check(time < 50, `${first} painted within 50 ms`);
-            seen.add(first);
-            await sleep(150);
+        },
+        open: async (first = 'clipboard') => {
             popup.close();
-            await sleep(50);
-        }
-        await openTimed('clipboard');
-        await sleep(100);
-        check(popup.isOpen && Main.modalCount === modalCount + 1, 'open holds one grab');
-        check(popup.actor.width <= 390 && popup.actor.height <= 425,
-            `size ${popup.actor.width}x${popup.actor.height}`);
-        check(popup.actor.y === anchor.y + anchor.height + 6, 'placed under the anchor');
-        check(popup._list.items.some(({clip}) => clip?.kind === 'image'), 'image listed');
-        const imageRow = popup._list._cells[popup._list.items.findIndex(({clip}) => clip?.kind === 'image')];
-        check(imageRow.height >= 60, 'rows keep their full height');
-        await screenshot('clipboard');
+            popup.open(first, context.anchor);
+            await sleep(200);
+        },
+    };
+    return context;
+}
 
-        // List navigation
-        const firstClip = selected().clip;
-        await press('Down');
-        check(popup._list.selected === 1, 'Down selects the next row');
-        await press('Up');
-        for (let i = 0; i < 30; i++)
-            input.press(Clutter.KEY_Down);
-        await sleep(400);
-        check(popup._list.selected === 30, 'scrolls past the first batch');
-        const [, cellY] = popup._list._cells[30].get_transformed_position();
-        const [, scrollY] = popup._list.actor.get_transformed_position();
-        check(cellY >= scrollY - 1 &&
-            cellY + popup._list._cells[30].height <= scrollY + popup._list.actor.height + 1, 'selection visible');
-
-        // Search in everything, then in one tab
-        await input.type('email');
-        await sleep(60);
-        check(selected().type === 'quill' && selected().clip.tag === 'email', 'exact Quill name first');
-        check(popup._scope === 'all', 'opening does not lock a tab');
-        await press('Escape');
-        check(popup.isOpen && text() === '', 'Esc clears the query first');
-        await input.type('note');
-        await sleep(60);
-        await screenshot('search');
-        check(new Set(popup._list.items.map(({type}) => type)).size > 1, 'searches several tabs');
-        await press('Tab');
-        check(popup._scope === 'quill', 'Tab limits the search');
-        await press('Shift_L', 'Tab');
-        check(popup._scope === 'clipboard' &&
-            popup._list.items.every(({type}) => type === 'clip'), 'Shift+Tab goes back');
-        await screenshot('search-clipboard-tab');
-        await press('Escape');
-        await press('Escape');
-        check(popup.isOpen && popup._scope === 'all', 'Esc unlocks the tab');
-        await press('Escape');
-        check(!popup.isOpen && Main.modalCount === modalCount, 'Esc closes and releases the grab');
-
-        // Emoji grid
-        popup.open('quill', anchor);
-        await sleep(100);
-        await screenshot('quill-and-emoji');
-        await click(popup._tabBar._buttons.get('emoji'));
-        check(popup._scope === 'emoji', 'clicking a tab limits the search');
-        await press('Right');
-        await press('Down');
-        check(popup._list.selected === 10, 'arrows move in the emoji grid');
-        await screenshot('emoji');
-        await click(popup._tabBar._groupButtons.get(3));
-        check(popup._list.items.length > 0, 'emoji group listed');
-        await input.type('heart');
-        await sleep(60);
-        await press('Left');
-        check(popup._list.selected === 0 && popup._text.cursor_position === 4, 'Left edits the query');
-        await press('Right');
-        check(popup._list.selected === 0, 'Right edits the query');
-        await press('Right');
-        check(popup._list.selected === 1, 'Right at the end of the query moves in the grid');
-        await screenshot('emoji-search');
-        await press('Return');
-        check(calls.at(-1)?.emoji && !calls.at(-1).plain && calls.at(-1).modal === modalCount,
-            'Enter pastes the emoji after closing');
-
-        // Clip keys
-        popup.open('clipboard', anchor);
-        await sleep(80);
-        await press('Shift_L', 'Return');
-        check(calls.at(-1).plain && calls.at(-1).clip.id === firstClip.id, 'Shift+Enter pastes plain');
-        popup.open('clipboard', anchor);
-        await sleep(80);
-        await press('Control_L', 'c');
-        check(calls.at(-1).copyOnly && !popup.isOpen, 'Ctrl+C copies only');
-
-        popup.open('clipboard', anchor);
-        await input.type('north');
-        await sleep(60);
-        const id = selected().clip.id;
-        await press('Control_L', 'space');
-        check(calls.at(-1).stack === id && popup.isOpen, 'Ctrl+Space adds to the stack');
-        await press('Control_L', 'p');
-        check(store.get(id).pinned && selected().clip.id === id, 'Ctrl+P pins and keeps the selection');
-        await press('Control_L', 't');
-        await input.type('meeting');
-        await sleep(60);
-        await screenshot('tag');
-        await press('Return');
-        check(store.get(id).tag === 'meeting' && text() === 'north', 'Ctrl+T sets the tag');
-        await press('Escape');
-
-        await press('Control_L', 'k');
-        check(popup._mode === 'actions' && popup._list.items.length >= 6, 'Ctrl+K lists actions');
-        await press('Escape');
-        check(popup._mode === 'search' && popup.isOpen, 'Esc leaves the actions');
-
-        // Reorder and remove, among the unpinned clips
-        const unpinned = () => store.clips.filter(clip => !clip.pinned).map(clip => clip.id);
-        const [a, b] = unpinned();
-        popup._list.select(popup._list.items.findIndex(({clip}) => clip?.id === a));
-        await press('Alt_L', 'Down');
-        check(unpinned()[0] === b && unpinned()[1] === a && selected().clip.id === a, 'Alt+Down moves down');
-        await press('Alt_L', 'Up');
-        check(unpinned()[0] === a, 'Alt+Up moves up');
-        const count = store.clips.length;
-        await press('Delete');
-        check(store.clips.length === count - 1 && !store.get(a) && popup.isOpen, 'Delete removes');
-
-        // Smart actions
-        const link = popup._list.items.findIndex(({clip}) => clip?.kind === 'link');
-        popup._list.select(link);
-        await sleep(60);
-        await click(popup._list._cells[link], Clutter.BUTTON_SECONDARY);
-        check(popup._mode === 'actions', 'secondary click opens the actions');
-        await screenshot('actions');
-        await click(popup._list._cells[0]);
-        check(calls.at(-1).id && !popup.isOpen, 'smart action runs after closing');
-
-        // Pointer
-        popup.open('clipboard', anchor);
-        await sleep(80);
-        await click(popup._list._cells[2]);
-        check(calls.at(-1).clip && !calls.at(-1).plain && !popup.isOpen, 'click pastes');
-        popup.open('clipboard', anchor);
-        await sleep(80);
-        input.move(1100, 600);
-        input.button(true);
-        input.button(false);
-        await sleep(80);
-        check(!popup.isOpen && Main.modalCount === modalCount, 'click outside closes');
-
-        // Placement
-        const low = {x: 1270, y: 690, width: 2, height: 18};
-        popup.open('clipboard', low);
-        await sleep(60);
-        check(popup.actor.y + popup.actor.height <= low.y &&
-            popup.actor.x + popup.actor.width <= 1280, 'flips above, inside the screen');
-        popup.close();
-
-        // Empty Quill tab
-        popup.open('quill', anchor);
-        await input.type('zzzzqq');
-        await sleep(60);
-        await screenshot('no-results');
-        popup.close();
-
-        // Quill entries: new, edit, cancel
-        popup.open('quill', anchor);
-        await input.type('wifi');
-        await sleep(60);
-        check(popup._list.items.at(-1).action?.label === 'New Quill entry', 'offers a new entry');
-        await press('Control_L', 'n');
-        check(popup._mode === 'form' && text() === 'wifi', 'Ctrl+N opens the form with the name');
-        await press('Return');
-        check(popup._mode === 'form' && popup._value.text.has_key_focus(), 'Enter asks for the value');
-        await input.type('first');
-        await press('Shift_L', 'Return');
-        await input.type('second');
-        await sleep(60);
-        await screenshot('new-entry');
-        await press('Return');
-        await waitFor(() => popup._mode === 'search', 'entry to be saved');
-        const wifi = store.clips.find(clip => clip.tag === 'wifi');
-        check(wifi?.text === 'first\nsecond' && selected().clip.id === wifi.id, 'entry saved and selected');
-        await press('Control_L', 'e');
-        await press('Tab');
-        await press('End');
-        await input.type('!');
-        await press('Tab');
-        await press('End');
-        await input.type('2');
-        await click(popup._saveButton);
-        check(wifi.tag === 'wifi2' && wifi.text.length === 'first\nsecond!'.length, 'Ctrl+E edits name and value');
-        await press('Control_L', 'n');
-        popup._value.text.text = 'line\n'.repeat(60);
-        popup._value.focus();
-        popup._value.text.set_cursor_position(-1);
-        await press('End');
-        await press('Up');
-        const {vadjustment} = popup._value.actor;
-        check(vadjustment.value > 0 && vadjustment.value + vadjustment.page_size <= vadjustment.upper + 1,
-            'the value scrolls to the cursor');
-        await press('Escape');
-        check(popup._mode === 'search' && popup.isOpen, 'Esc cancels the form');
-        popup.close();
-        popup.open('quill', anchor);
-        await sleep(80);
-        await click(popup._tabBar._buttons.get('quill'));
-        await screenshot('quill');
-        await click(popup._list._cells.at(-1));
-        check(popup._mode === 'form', 'click on the last row opens the form');
-        popup.close();
-
-        // The same actions with the mouse
-        popup.open('clipboard', anchor);
-        await sleep(80);
-        const pinned = store.clips.filter(clip => clip.pinned);
-        await click(popup._actionsButton);
-        await input.type('move down');
-        await sleep(60);
-        await click(popup._list._cells[0]);
-        check(store.clips[1].id === pinned[0].id && popup.isOpen, 'moves down from the actions menu');
-        popup.close();
-
-        // An image has no plain text, and a long clip must not stall the Shell
-        popup.open('clipboard', anchor);
-        await sleep(80);
-        popup._list.select(popup._list.items.findIndex(({clip}) => clip?.kind === 'image'));
-        await press('Shift_L', 'Return');
-        check(calls.at(-1).clip.kind === 'image' && !calls.at(-1).plain, 'images are never pasted as plain text');
-        const long = await store.add({text: 'lorem ipsum '.repeat(400000), formats: []});
-        const longTime = await openTimed('clipboard');
-        check(longTime < 50, 'a 5 MB clip does not slow down opening');
-        popup._list.select(popup._list.items.findIndex(({clip}) => clip?.id === long.id));
-        const before = GLib.get_monotonic_time();
-        popup._openActions();
-        const took = (GLib.get_monotonic_time() - before) / 1000;
-        report(`actions for a 5 MB clip: ${took} ms`);
-        check(took < 50 && popup._mode === 'actions', 'nor its actions');
-        popup.close();
-        store.remove(long.id);
-
-        // Settings apply while the popup is open
-        popup.open('clipboard', anchor);
-        await sleep(80);
-        settings.set_strv('tabs', ['emoji', 'clipboard']);
-        settings.set_int('popup-width', 320);
-        settings.set_int('popup-height', 300);
-        settings.set_string('popup-density', 'compact');
-        settings.set_string('popup-style', 'light');
-        settings.set_boolean('show-key-hints', false);
-        await sleep(100);
-        check(popup.actor.width === 320 && popup.actor.height === 300, 'size follows the settings');
-        check(popup._tabBar.scopes.join() === 'emoji,clipboard' && popup._opened === 'clipboard', 'tabs follow the settings');
-        await screenshot('settings-light');
-        await input.type('wifi');
-        await sleep(60);
-        check(popup._list.items.length > 0 &&
-            popup._list.items.every(({type}) => type !== 'quill' && type !== 'action'), 'a hidden tab is not searched');
-        popup.close();
-        settings.set_strv('tabs', ['quill']);
-        popup.open('clipboard', anchor);
-        await sleep(60);
-        check(popup._opened === 'quill' && popup._list.items.every(({type}) => type !== 'emoji'), 'only Quill');
-        popup.close();
-        settings.set_strv('tabs', []);
-        check(popup._tabBar.scopes.length === 3, 'some tab always stays on');
-        settings.set_string('popup-position', 'center');
-        settings.set_int('popup-height', 720);
-        settings.set_int('popup-width', 640);
-        popup.open('quill', anchor);
-        await sleep(60);
-        const area = Main.layoutManager.getWorkAreaForMonitor(0);
-        check(popup.actor.height === area.height && popup.actor.x === 320, 'fits the screen, centred');
-        await screenshot('settings-large');
-        settings.set_string('popup-position', 'pointer');
-        input.move(900, 100);
-        await sleep(50);
-        popup.close();
-        settings.set_int('popup-height', 420);
-        popup.open('quill', anchor);
-        check(popup.actor.x === Math.min(900, 640), 'opens at the pointer');
-        popup.close();
-        for (const key of settings.settings_schema.list_keys())
-            settings.reset(key);
-
-        // Settings are reachable without the top bar icon
-        popup.open('clipboard', anchor);
-        await sleep(60);
-        await press('Control_L', 'comma');
-        check(calls.at(-1).prefs && !popup.isOpen, 'Ctrl+, opens the settings');
-
-        // Other styles
-        const themes = 'resource:///org/gnome/shell/theme';
-        for (const [name, uri] of [
-            ['yaru', 'file:///usr/share/gnome-shell/theme/Yaru/gnome-shell.css'],
-            ['yaru-dark', 'file:///usr/share/gnome-shell/theme/Yaru-dark/gnome-shell.css'],
-            ['light', `${themes}/gnome-shell-light.css`],
-            ['high-contrast', `${themes}/gnome-shell-high-contrast.css`],
-        ]) {
-            const file = Gio.File.new_for_uri(uri);
-            if (!shots || !file.query_exists(null))
-                continue;
-            const context = St.ThemeContext.get_for_stage(global.stage);
-            const old = context.get_theme();
-            const other = new St.Theme({default_stylesheet: file});
-            other.load_stylesheet(source.get_child('stylesheet.css'));
-            context.set_theme(other);
-            popup.open('clipboard', anchor);
-            await press('Tab');
-            await press('Shift_L', 'Tab');
-            await screenshot(`style-${name}`);
-            popup.close();
-            context.set_theme(old);
-        }
-
-        // Doubled size, as on a HiDPI screen
-        const context = St.ThemeContext.get_for_stage(global.stage);
-        settings.set_int('popup-height', 320);
-        context.scale_factor = 2;
-        popup.open('clipboard', anchor);
-        await sleep(100);
-        check(popup.actor.width === 760 && popup.actor.height === 640, 'scales with the screen');
-        popup._list.select(popup._list.items.findIndex(({clip}) => clip?.kind === 'image'));
-        await screenshot('scale-2');
-        popup.close();
-        context.scale_factor = 1;
-        settings.reset('popup-height');
-
-        // Destroying at a bad time
-        // The images are still loading after the first frame.
-        await openTimed('clipboard');
-        popup.destroy();
-        popup.destroy();
-        await sleep(100);
-        check(Main.modalCount === modalCount, 'destroy while open releases the grab');
-        await store.addQuill('late', 'change after destroy');
-        popup = new Popup(options);
-        popup.open('quill', anchor);
-        await sleep(200);
-        popup.destroy();
-        await sleep(100);
-
-        // Top bar menu
-        const stack = new PasteStack();
-        const indicator = new Indicator({
-            settings,
-            stack,
-            onOpen: () => calls.push({opened: Main.modalCount}),
-            onCopyScreenText: () => {},
-            onToggleShelf: () => {},
-            openPrefs: () => {},
+async function openTimed({popup, anchor}, first) {
+    const start = GLib.get_monotonic_time();
+    popup.open(first, anchor);
+    const end = await new Promise(resolve => {
+        const id = global.stage.connect('after-paint', () => {
+            global.stage.disconnect(id);
+            resolve(GLib.get_monotonic_time());
         });
-        Main.panel.addToStatusArea('satchel-test', indicator);
-        await sleep(100);
-        stack.push('1');
-        stack.push('2');
-        indicator.menu.open();
-        await sleep(100);
-        await screenshot('menu');
-        check(indicator._countLabel.visible && indicator._countLabel.text === '2', 'stack count shown');
-        await click(indicator._collectItem);
-        check(stack.collecting, 'collect switch works');
-        settings.set_boolean('show-indicator', false);
-        check(!indicator.visible, 'top bar icon can be hidden');
-        settings.set_boolean('show-indicator', true);
-        await sleep(50);
-        settings.set_boolean('private-mode', true);
-        await waitFor(() => indicator._icon.icon_name === 'view-conceal-symbolic', 'private mode icon');
-        indicator.menu.open();
-        await sleep(100);
-        await click(indicator.menu.firstMenuItem);
-        check(calls.at(-1).opened === modalCount, 'menu grab is released before the popup opens');
-        indicator.destroy();
-        stack.push('3');
+    });
+    const time = (end - start) / 1000;
+    report(`time ${first}: ${time} ms`);
+    return time;
+}
 
-        store.destroy();
-        theme.unload_stylesheet(source.get_child('stylesheet.css'));
+async function testOpening(t) {
+    // The popup draws itself once, unseen.
+    const {actor} = t.popup._frame;
+    t.popup.prepare();
+    await waitFor(() => actor.visible, 'the warm-up');
+    check(!t.popup.isOpen && Main.modalCount === t.modalCount && actor.opacity === 1,
+        'the warm-up is not seen and takes nothing over');
+    await waitFor(() => !actor.visible, 'the end of the warm-up');
+    await sleep(300);
+    for (const first of ['clipboard', 'quill']) {
+        report('first opening');
+        await openTimed(t, first);
+        await sleep(300);
+        t.popup.close();
+        await sleep(200);
+    }
+    const times = [];
+    for (const first of ['clipboard', 'quill', 'clipboard', 'quill']) {
+        t.popup.close();
+        await sleep(200);
+        times.push(await openTimed(t, first));
+    }
+    // Loose, as other tests may run at the same time.
+    check(Math.max(...times) < 100, 'later openings are quick');
+
+    await t.open();
+    const {_frame: frame} = t.popup;
+    check(t.popup.isOpen && Main.modalCount === t.modalCount + 1, 'open holds one grab');
+    check(frame.panel.width === 380 && frame.panel.height === 420, 'size from the settings');
+    check(frame.panel.y === t.anchor.y + t.anchor.height + 6, 'placed under the anchor');
+    check(t.popup._scope === 'all' && t.popup._tabBar.scopes[0] === 'all', 'opens on All');
+    await screenshot('clipboard');
+}
+
+// Left edge, centre and right edge of an actor, from the left of the panel.
+function columnsOf(actor, panel) {
+    const [x] = actor.get_transformed_position();
+    const [left] = panel.get_transformed_position();
+    const [width] = actor.get_transformed_size();
+    return {left: x - left, middle: x - left + width / 2, right: x - left + width};
+}
+
+async function testAlignment(t) {
+    const {popup} = t;
+    const {panel} = popup._frame;
+    const columns = actor => columnsOf(actor, panel);
+    const near = (a, b) => Math.abs(a - b) <= 1;
+
+    await t.open();
+    const row = columns(popup._list.getCell(0));
+    const tabs = columns(popup._tabBar.tabs);
+    const header = columns(popup._searchBox.actor);
+    const footer = columns(popup._footer.actor);
+    for (const [name, box] of Object.entries({tabs, header, footer}))
+        check(near(box.left, row.left) && near(box.right, row.right), `${name} as wide as the rows`);
+    check(near(row.left, panel.width - row.right), `same space on the left and right (${row.left}, ${panel.width - row.right})`);
+
+    const [iconColumn, labels] = popup._list.getCell(0).child.get_children();
+    check(near(columns(popup._searchBox._icon).left, columns(iconColumn).middle - 8),
+        'search icon above the row icons');
+    check(near(columns(popup._searchBox._text).left, columns(labels).left),
+        'search text above the row text');
+    const image = t.cellOf(({clip}) => clip?.kind === 'image');
+    check(near(columns(image.child.get_child_at_index(1)).left, columns(labels).left),
+        'an image row starts its text where others do');
+
+    check(popup._list.getCell(0).height === 47, `rows have their usual height (${popup._list.getCell(0).height})`);
+    const bar = columns(popup._list.actor.get_children().find(
+        child => child instanceof St.ScrollBar && child.height > child.width));
+    check(bar.left >= row.right && bar.right <= panel.width,
+        `the scroll bar lies beside the rows (${bar.left} to ${bar.right}, rows end at ${row.right})`);
+
+    await t.open('quill');
+    const start = popup._list.items.findIndex(({type}) => type === 'emoji');
+    const first = columns(popup._list.getCell(start));
+    const last = columns(popup._list.getCell(start + popup._list._columns - 1));
+    check(near(first.left, panel.width - last.right), `the emoji grid is centred (${first.left}, ${panel.width - last.right})`);
+
+    await t.press('Control_L', 'n');
+    check(near(columns(popup._searchBox._text).left, columns(popup._form._text).left),
+        'both fields of the form start at the same place');
+    await sleep(200);
+    check(panel.height < 200, `the form is only as tall as it needs (${panel.height})`);
+    popup.close();
+}
+
+async function testListAndSearch(t) {
+    const {popup, input} = t;
+    await t.open();
+    await t.press('Down');
+    check(popup._list.selected === 1, 'Down selects the next row');
+    await t.press('Up');
+    for (let i = 0; i < 30; i++)
+        input.press(Clutter.KEY_Down);
+    await sleep(500);
+    const cell = popup._list.getCell(30);
+    const [, cellY] = cell.get_transformed_position();
+    const [, listY] = popup._list.actor.get_transformed_position();
+    check(popup._list.selected === 30 && cellY >= listY - 1 &&
+        cellY + cell.height <= listY + popup._list.actor.height + 1, 'the selection stays visible');
+
+    await t.press('Control_L', 'End');
+    check(popup._list.selected === popup._list.items.length - 1, 'Ctrl+End goes to the last row');
+    await t.press('Control_L', 'Home');
+    check(popup._list.selected === 0, 'Ctrl+Home goes to the first');
+
+    const top = popup._frame.panel.y;
+    await t.type('email');
+    check(t.item().type === 'quill' && t.item().clip.tag === 'email', 'exact Quill name first');
+    await t.press('Escape');
+    check(popup.isOpen && t.text() === '', 'Esc clears the query first');
+    await t.type('note number 9');
+    await sleep(150);
+    check(popup._frame.panel.y === top, 'the search box stays in place while typing');
+    const {text} = popup._list.getCell(0).child.get_child_at_index(1).get_first_child();
+    check(text.startsWith('Older note number 9'), 'the text is intact with matches marked');
+    await screenshot('search');
+    await t.press('Escape');
+
+    await t.type('note');
+    await t.press('Tab');
+    check(popup._scope === 'clipboard' &&
+        popup._list.items.every(({type}) => type === 'clip'), 'Tab limits the search');
+    await t.press('Shift_L', 'Tab');
+    check(popup._scope === 'all', 'Shift+Tab goes back');
+    await t.click(popup._tabBar._buttons.get('emoji'));
+    check(popup._scope === 'emoji', 'clicking a tab limits the search');
+    await t.press('Escape');
+    await t.press('Escape');
+    check(popup.isOpen && popup._scope === 'all', 'Esc goes back to All');
+    await t.press('Escape');
+    check(!popup.isOpen && Main.modalCount === t.modalCount, 'Esc closes and releases the grab');
+
+    // Fewer results make the popup smaller.
+    await t.open();
+    await t.type('north entrance');
+    await sleep(200);
+    check(popup._frame.panel.height < 300, 'few results make it smaller');
+    popup.close();
+}
+
+async function testEmoji(t) {
+    const {popup} = t;
+    await t.open('quill');
+    await screenshot('quill-and-emoji');
+    await t.click(popup._tabBar._buttons.get('emoji'));
+    await t.press('Right');
+    await t.press('Down');
+    check(popup._list.selected === 10, 'arrows move in the emoji grid');
+    await screenshot('emoji');
+    await t.click(popup._tabBar._groupButtons.get(3));
+    check(popup._list.items.length > 0, 'emoji group listed');
+    await t.type('heart');
+    await t.press('Left');
+    check(popup._list.selected === 0, 'Left edits the query');
+    await t.press('Right');
+    await t.press('Right');
+    check(popup._list.selected === 1, 'Right at the end of the query moves in the grid');
+
+    const badges = () => popup._list._view.builtLines.flatMap(line => line.badges);
+    t.input._keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Alt_L,
+        Clutter.KeyState.PRESSED);
+    await sleep(100);
+    check(badges().length === 9 && badges().every(({visible}) => visible),
+        'holding Alt numbers the emoji');
+    await screenshot('emoji-numbers');
+    t.input._keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Alt_L,
+        Clutter.KeyState.RELEASED);
+    await sleep(100);
+    check(badges().every(({visible}) => !visible), 'letting go hides the numbers');
+    await t.press('Return');
+    check(t.last().emoji && t.last().modal === t.modalCount, 'Enter pastes after closing');
+
+    // Alt is let go only after the popup has closed.
+    for (let i = 0; i < 2; i++) {
+        await t.open('quill');
+        check(badges().length > 0 && badges().every(({visible}) => !visible),
+            'emoji are not numbered when it opens');
+        await t.press('Alt_L', '9');
+        check(t.last().emoji && !popup.isOpen, 'Alt+9 pastes an emoji');
+        await sleep(200);
+    }
+}
+
+async function testChoosing(t) {
+    const {popup} = t;
+    await t.open();
+    const {clip} = popup._list.items[2];
+    await t.press('Alt_L', '3');
+    check(t.last().clip === clip && !t.last().plain && !popup.isOpen, 'Alt+3 pastes the third');
+    await t.open();
+    await t.press('Alt_L', 'Shift_L', '3');
+    check(t.last().clip === clip && t.last().plain, 'Alt+Shift+3 pastes it as plain text');
+    await t.open();
+    await t.press('Shift_L', 'Return');
+    check(t.last().plain, 'Shift+Enter pastes as plain text');
+    await t.open();
+    await t.press('Control_L', 'c');
+    check(t.last().copyOnly && !popup.isOpen, 'Ctrl+C only copies');
+    await t.open();
+    t.select(({clip: other}) => other?.kind === 'image');
+    await t.press('Shift_L', 'Return');
+    check(t.last().clip.kind === 'image' && !t.last().plain, 'images have no plain text');
+
+    t.settings.set_boolean('paste-directly', false);
+    await t.open();
+    check(t.message() === 'Enter to copy', 'the hint follows "Paste directly"');
+    t.settings.reset('paste-directly');
+    t.input.move(1200, 600);
+    t.input.button(true);
+    t.input.button(false);
+    await sleep(80);
+    check(!popup.isOpen && Main.modalCount === t.modalCount, 'a click outside closes');
+}
+
+// Choosing pastes into the app behind the popup, whichever way it is done.
+async function testRealApp(t) {
+    const monitor = new t.ClipboardMonitor({
+        onClip: () => {}, isPaused: () => false, maxBytes: 1024 * 1024,
+    });
+    const paster = new t.Paster({monitor});
+    const popup = new t.Popup({
+        ...t.options,
+        onPaste: ({clip, plain}) => paster.paste({text: clip.text, formats: [], plain}),
+    });
+    const client = spawnClient('editor');
+    const window = await waitForWindow('editor');
+    window.activate(global.get_current_time());
+    await waitFor(() => Main.inputMethod.currentFocus, 'text focus');
+    await sleep(300);
+
+    const ways = {
+        'a click': () => t.click(popup._list.getCell(2)),
+        'arrows and Enter': async () => {
+            await t.press('Down');
+            await t.press('Down');
+            await t.press('Return');
+        },
+        'Alt+3': () => t.press('Alt_L', '3'),
+    };
+    let expected = '';
+    for (const [name, choose] of Object.entries(ways)) {
+        popup.open('clipboard', t.anchor);
+        await sleep(200);
+        expected += popup._list.items[2].clip.text;
+        await choose();
+        await sleep(400);
+        check(Main.inputMethod._surroundingText === expected, `${name} pastes into the app`);
+    }
+    popup.destroy();
+    paster.destroy();
+    monitor.destroy();
+    client.get_subprocess().force_exit();
+    await sleep(200);
+}
+
+async function testClipCommands(t) {
+    const {popup, store} = t;
+    await t.open();
+    await t.type('north');
+    const {id} = t.item().clip;
+    await t.press('Control_L', 'space');
+    check(t.last().stack === id && popup.isOpen, 'Ctrl+Space adds to the stack');
+    await t.press('Control_L', 'p');
+    check(store.get(id).pinned && t.item().clip.id === id, 'Ctrl+P pins and keeps the selection');
+    await t.press('Escape');
+
+    // Reorder, remove and undo
+    const unpinned = () => store.clips.filter(clip => !clip.pinned).map(clip => clip.id);
+    const [a, b] = unpinned();
+    t.select(({clip}) => clip?.id === a);
+    await t.press('Alt_L', 'Down');
+    check(unpinned()[0] === b && unpinned()[1] === a && t.item().clip.id === a, 'Alt+Down moves down');
+    await t.press('Alt_L', 'Up');
+    check(unpinned()[0] === a, 'Alt+Up moves up');
+    const before = store.clips.map(clip => clip.id).join();
+    await t.press('Delete');
+    check(!store.get(a) && popup.isOpen && t.message() === 'Removed', 'Delete removes and says so');
+    check(popup._footer._undo.visible, 'an Undo button appears');
+    check(!popup._footer._actions.child.get_layout().is_ellipsized(),
+        'the buttons keep their whole text');
+    await screenshot('removed');
+    await t.press('Control_L', 'z');
+    check(store.clips.map(clip => clip.id).join() === before && t.item().clip.id === a &&
+        t.message().startsWith('Restored'), 'Ctrl+Z brings it back in its place');
+    await t.press('Delete');
+    await t.click(popup._footer._undo);
+    check(store.get(a) && !popup._footer._undo.visible, 'so does the button');
+
+    // The actions menu with the mouse
+    const link = popup._list.items.findIndex(({clip}) => clip?.kind === 'link');
+    popup._list.select(link);
+    await sleep(200);
+    await t.click(popup._list.getCell(link), Clutter.BUTTON_SECONDARY);
+    check(popup._mode === 'actions', 'secondary click opens the actions');
+    await screenshot('actions');
+    await t.click(popup._list.getCell(0));
+    check(t.last().id === 'open-link' && !popup.isOpen, 'a smart action runs after closing');
+    await t.open();
+    const [first] = store.clips;
+    await t.click(popup._footer._actions);
+    await t.type('move down');
+    await t.click(popup._list.getCell(0));
+    check(store.clips[1].id === first.id && popup.isOpen, 'moves down from the actions menu');
+    await t.press('Control_L', 'comma');
+    check(t.last().prefs && !popup.isOpen, 'Ctrl+, opens the settings');
+}
+
+async function testFiltersAndNotes(t) {
+    const {popup, store} = t;
+    await t.open();
+    await t.click(popup._searchBox._filterButton);
+    check(popup._mode === 'filters', 'the button lists the filters');
+    await screenshot('filters');
+    await t.click(t.cellOf(({action}) => action?.label === 'Images'));
+    check(t.text() === 'image: ' && popup._list.items.every(({clip}) => clip?.kind === 'image'),
+        'a click filters');
+    await t.press('Control_L', 'f');
+    await t.type('links');
+    await t.press('Return');
+    check(t.text() === 'link: ' && t.item().clip.kind === 'link', 'and so does the keyboard');
+    await t.type('zzz');
+    check(popup._list.items.at(-1).action?.label === 'Keep as a note', 'offers a note');
+    await t.press('Escape');
+
+    await t.type('buy oat milk');
+    await t.press('Control_L', 'Return');
+    await waitFor(() => t.message() === 'Note saved', 'the note');
+    const note = store.clips.find(clip => clip.note);
+    check(note?.text === 'buy oat milk' && t.item().clip === note && t.text() === '',
+        'Ctrl+Enter keeps a note');
+    await sleep(300);
+    check(popup._frame.panel.height === 420, `the popup grows back (${popup._frame.panel.height})`);
+    await screenshot('note');
+    await t.type('note:');
+    check(popup._list.items.length === 1 && t.item().clip === note, 'note: finds it');
+    popup.close();
+}
+
+async function testQuill(t) {
+    const {popup, store} = t;
+    const quills = store.clips.filter(({tag}) => tag);
+    quills.forEach(({id}) => store.remove(id));
+    await t.open('quill');
+    await t.click(popup._tabBar._buttons.get('quill'));
+    check(popup._list.items.map(({action}) => action?.label).join() ===
+        'Address,Email,Phone number,New Quill entry', 'an empty tab suggests entries');
+    await sleep(200);
+    await screenshot('quill-empty');
+    await t.press('Down');
+    await t.press('Return');
+    check(popup._mode === 'form' && t.text() === 'Email' && popup._form.isFocused,
+        'a suggestion fills in the name');
+    await t.press('Escape');
+    quills.forEach(() => store.undo());
+
+    await t.open('quill');
+    await t.type('wifi');
+    check(popup._list.items.some(({action}) => action?.label === 'New Quill entry'), 'offers an entry');
+    await t.press('Control_L', 'n');
+    await t.type('first');
+    await t.press('Shift_L', 'Return');
+    await t.type('second');
+    await sleep(200);
+    const bottomOf = actor => actor.get_transformed_position()[1] + actor.get_transformed_size()[1];
+    check(bottomOf(popup._footer.actor) < bottomOf(popup._frame.panel), 'the form grows with its text');
+    await screenshot('form');
+    await t.press('Return');
+    await waitFor(() => popup._mode === 'search', 'entry to be saved');
+    const wifi = store.quillNamed('wifi');
+    check(wifi?.text === 'first\nsecond' && t.item().clip === wifi, 'entry saved and selected');
+
+    // A name that is taken
+    await t.press('Escape');
+    await t.press('Control_L', 'n');
+    await t.type('WiFi');
+    await t.press('Tab');
+    await t.type('third');
+    await t.press('Return');
+    check(popup._mode === 'form' && wifi.text !== 'third' && t.message().includes('taken'),
+        'a taken name is not saved at once');
+    await sleep(200);
+    check(!popup._footer._status.clutter_text.get_layout().is_ellipsized() &&
+        bottomOf(popup._footer.actor) < bottomOf(popup._frame.panel), 'the warning is shown in full');
+    await screenshot('name-taken');
+    await t.press('Tab');
+    await t.type('2');
+    await t.press('BackSpace');
+    await t.press('Return');
+    check(popup._mode === 'form' && wifi.text !== 'third', 'changing the name asks again');
+    await t.press('Return');
+    await waitFor(() => popup._mode === 'search', 'entry to be replaced');
+    check(store.quillNamed('wifi').text === 'third' &&
+        store.clips.filter(({tag}) => tag.toLowerCase() === 'wifi').length === 1, 'Enter again replaces');
+
+    // Rename and edit
+    await t.press('Control_L', 'e');
+    await t.press('Tab');
+    await t.press('End');
+    await t.type('!');
+    await t.click(popup._footer._save);
+    check(store.quillNamed('wifi').text === 'third!', 'Ctrl+E edits the value');
+    await t.press('Control_L', 't');
+    await t.press('End');
+    await t.type('2');
+    await screenshot('tag');
+    await t.press('Return');
+    check(store.quillNamed('wifi2') && !store.quillNamed('wifi'), 'Ctrl+T renames');
+    popup.close();
+}
+
+async function testPreview(t) {
+    const {popup, store} = t;
+    const {_preview: preview, _frame: frame} = popup;
+    const {panel, card} = frame;
+    const code = await store.add({text: 'if (a)\n    b();\n', formats: []});
+    const long = await store.add({text: 'lorem ipsum dolor\n'.repeat(300000), formats: []});
+    const line = await store.add({text: 'word '.repeat(10000), formats: []});
+    await t.open();
+    const go = async matches => {
+        t.select(({clip}) => matches(clip));
+        await sleep(400);
+    };
+
+    await go(clip => clip.kind === 'image');
+    const row = t.cellOf(({clip}) => clip.kind === 'image');
+    const middle = actor => actor.get_transformed_position()[1] + actor.get_transformed_size()[1] / 2;
+    check(card.visible && card.x === panel.x + panel.width + 8, 'the card is beside the popup');
+    check(card.y >= panel.y && Math.abs(middle(card) - middle(row)) <= 1 ||
+        card.y === panel.y || card.y + card.height === panel.y + panel.height,
+    'level with the row, or as close as the popup allows');
+    const [width, height] = preview._picture.get_size();
+    check(preview._picture.content && Math.abs(width / height - 456 / 256) < 0.02,
+        'an image keeps its proportions');
+    await screenshot('card-image');
+    await go(clip => clip === code);
+    check(card.visible && card.width < 250 && card.height < 86,
+        `the card is as large as its text (${card.width} × ${card.height})`);
+    await screenshot('card-code');
+    await go(clip => clip.kind === 'color');
+    check(!card.visible, 'no card when the row shows everything');
+
+    for (const clip of [line, long]) {
+        await go(other => other === clip);
+        check(card.height === 420, 'a long text gets a tall card');
+        for (let i = 0; i < 12; i++)
+            await t.press('Shift_L', 'Page_Down');
+        check(preview._scroll.vadjustment.value > 0 && preview._chunks.get_n_children() > 1,
+            'Shift+Page Down scrolls and adds text');
+    }
+    await screenshot('card-text');
+    const before = GLib.get_monotonic_time();
+    popup._openActions();
+    check(GLib.get_monotonic_time() - before < 50000 && popup._mode === 'actions',
+        'a 5 MB clip does not slow down the actions');
+    await t.press('Escape');
+
+    await go(clip => clip.kind === 'color');
+    await t.press('Control_L', 'i');
+    await sleep(300);
+    check(card.visible && preview._facts.get('kind').value.text === 'Colour',
+        'Ctrl+I shows the details of any clip');
+    await screenshot('card-details');
+    await t.press('Control_L', 'i');
+    await sleep(500);
+    check(!card.visible && !t.settings.get_boolean('show-preview'), 'and then hides the card');
+    await t.click(popup._footer._preview);
+    await sleep(300);
+    check(card.visible && t.settings.get_boolean('show-preview'), 'the button does the same');
+    popup.close();
+    popup.open('clipboard', {x: 1000, y: 120, width: 2, height: 18});
+    await go(clip => clip === long);
+    check(card.x + card.width === panel.x - 8 && card.x >= 0 && panel.x + panel.width <= 1280,
+        'goes to the side with more room');
+    await screenshot('card-left');
+    popup.close();
+    [code, long, line].forEach(({id}) => store.remove(id));
+}
+
+// However many clips there are, only the rows in view exist.
+async function testManyClips(t) {
+    const {popup, store} = t;
+    store.setHistoryLimit(1000);
+    for (let i = 0; i < 900; i++)
+        await store.add({text: `Clip number ${i} of many`, formats: []});
+    await t.open();
+    for (const [name, index] of [['the start', 0], ['the middle', 500], ['the end', 990]]) {
+        popup._list.select(index);
+        await sleep(300);
+        const {clip} = t.item();
+        const slowest = {};
+        for (const [change, run] of [
+            ['pinning', () => store.setPinned(clip.id, true)],
+            ['unpinning', () => store.setPinned(clip.id, false)],
+            ['removing', () => store.remove(t.item().clip.id)],
+            ['undo', () => popup._commands.undo()],
+        ]) {
+            const start = GLib.get_monotonic_time();
+            run();
+            slowest[change] = (GLib.get_monotonic_time() - start) / 1000;
+            await sleep(150);
+        }
+        report(`at ${name}`, slowest);
+        check(Math.max(...Object.values(slowest)) < 32, `changes at ${name} are quick`);
+        check(popup._list._view.builtLines.length < 25, 'few rows exist');
+    }
+    popup.close();
+    store.setHistoryLimit(100);
+}
+
+// Holds Down over the whole list and looks at how much time each frame takes.
+async function testSkimming(t) {
+    await t.open();
+    const work = [];
+    let start = 0;
+    const ids = [
+        global.stage.connect('before-update', () => (start = GLib.get_monotonic_time())),
+        global.stage.connect('after-update', () =>
+            work.push((GLib.get_monotonic_time() - start) / 1000)),
+    ];
+    for (let i = 0; i < 95; i++) {
+        t.input.press(Clutter.KEY_Down);
+        await sleep(16);
+    }
+    await sleep(100);
+    ids.forEach(id => global.stage.disconnect(id));
+    work.sort((a, b) => a - b);
+    const median = work[Math.floor(work.length / 2)];
+    report(`skimming: median ${median} ms, longest ${work.at(-1)} ms per frame`);
+    check(t.popup._list.selected === 95 && median < 16, 'skimming keeps up with the screen');
+    t.popup.close();
+}
+
+async function testSize(t) {
+    const {popup, settings, input} = t;
+    const size = () => ['popup-width', 'popup-height'].map(key => settings.get_int(key)).join();
+    await t.open('quill');
+    let layouts = 0;
+    const layOut = popup._layOut.bind(popup);
+    popup._layOut = () => {
+        layouts++;
+        layOut();
+    };
+    await t.press('Control_L', 'plus');
+    await sleep(200);
+    check(layouts === 1, `one layout for each step (${layouts})`);
+    delete popup._layOut;
+    check(size() === '418,462' && popup._frame.panel.width === 418, 'Ctrl++ makes it bigger');
+    await t.press('Control_L', 'minus');
+    await t.press('Control_L', 'KP_Subtract');
+    check(size() === '342,378', `Ctrl+- makes it smaller (${size()})`);
+    for (let i = 0; i < 12; i++)
+        input.press(Clutter.KEY_Control_L, Clutter.KEY_KP_Add);
+    await sleep(500);
+    const area = Main.layoutManager.getWorkAreaForMonitor(0);
+    const {panel} = popup._frame;
+    check(size() === '640,720' && panel.x >= area.x && panel.y >= area.y &&
+        panel.y + panel.height <= area.y + area.height, 'stops at the limits, inside the screen');
+    await screenshot('large');
+    await t.press('Control_L', '0');
+    check(size() === '380,420', 'Ctrl+0 restores the default');
+
+    input.move(400, 300);
+    input._keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Control_L,
+        Clutter.KeyState.PRESSED);
+    await sleep(50);
+    input._pointer.notify_discrete_scroll(GLib.get_monotonic_time(), Clutter.ScrollDirection.UP,
+        Clutter.ScrollSource.WHEEL);
+    await sleep(100);
+    input._keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Control_L,
+        Clutter.KeyState.RELEASED);
+    check(size() === '418,462', `so does the wheel with Ctrl (${size()})`);
+    settings.reset('popup-width');
+    settings.reset('popup-height');
+    popup.close();
+}
+
+async function readScreen() {
+    const [content, scale] = await new Promise((resolve, reject) => {
+        const shooter = new Shell.Screenshot();
+        shooter.screenshot_stage_to_content((_object, result) => {
+            try {
+                resolve(shooter.screenshot_stage_to_content_finish(result));
+            } catch (e) {
+                reject(e);
+            }
+        });
+    });
+    const texture = content.get_texture();
+    const stream = Gio.MemoryOutputStream.new_resizable();
+    const pixbuf = await Shell.Screenshot.composite_to_stream(texture, 0, 0, -1, -1, scale,
+        null, 0, 0, 1, stream);
+    stream.close(null);
+    const pixels = pixbuf.get_pixels();
+    return (x, y) => pixels[y * pixbuf.rowstride + x * pixbuf.n_channels];
+}
+
+// Compares what is drawn with the output of the library, module by module.
+async function checkQr(t, text, name) {
+    const clip = await t.store.add({text, formats: []});
+    await t.open();
+    t.select(({clip: other}) => other === clip);
+    await t.press('Control_L', 'q');
+    await waitFor(() => t.popup._qr._code.content, 'the QR code');
+    await sleep(400);
+    await screenshot(name);
+
+    const color = value => new GnomeQR.Color({red: value, green: value, blue: value, alpha: 255});
+    const [bytes, count] = await GnomeQR.generate_qr_code_async(text, 0, color(255), color(0),
+        GnomeQR.PixelFormat.RGBA_8888, GnomeQR.EccLevel.MEDIUM, null);
+    const expected = bytes.toArray();
+    const {_code: code, _paper: paper} = t.popup._qr;
+    const [x, y] = code.get_transformed_position();
+    const [width] = code.get_transformed_size();
+    const module = width / count;
+    check([x, y, module].every(Number.isInteger) && module >= 3,
+        `${name}: modules are whole pixels (${count} of ${module} px)`);
+    const [paperX, paperY] = paper.get_transformed_position();
+    check(x - paperX >= 4 * module && y - paperY >= 4 * module, `${name}: has a quiet zone`);
+
+    const pixelAt = await readScreen();
+    let wrong = 0;
+    for (let row = -4; row < count + 4; row++) {
+        for (let column = -4; column < count + 4; column++) {
+            const inside = Math.min(row, column) >= 0 && Math.max(row, column) < count;
+            const value = inside ? expected[(row * count + column) * 4] : 255;
+            // Both corners of a module, so that its edges are looked at too.
+            for (const corner of [0, module - 1]) {
+                if (pixelAt(x + column * module + corner, y + row * module + corner) !== value)
+                    wrong++;
+            }
+        }
+    }
+    check(wrong === 0, `${name}: drawn as the library made it (${wrong} differences)`);
+    await t.press('Escape');
+    check(t.popup._mode === 'search', 'Esc leaves the QR code');
+    t.popup.close();
+}
+
+async function testQr(t) {
+    await checkQr(t, 'https://extensions.gnome.org/about/', 'qr');
+    await checkQr(t, 'A longer text with emoji 😀, '.repeat(40), 'qr-long');
+    const long = await t.store.add({text: 'x'.repeat(3000), formats: []});
+    await t.open();
+    t.select(({clip}) => clip === long);
+    await t.press('Control_L', 'q');
+    await sleep(300);
+    check(t.popup._qr._caption.text === 'This text is too long for a QR code', 'says what is too long');
+    await screenshot('qr-too-long');
+    t.popup.close();
+}
+
+async function testSettings(t) {
+    const {popup, settings} = t;
+    await t.open();
+    settings.set_strv('tabs', ['emoji', 'clipboard']);
+    settings.set_string('popup-density', 'compact');
+    settings.set_string('popup-style', 'light');
+    settings.set_boolean('show-key-hints', false);
+    settings.set_int('popup-width', 300);
+    await sleep(250);
+    check(popup._tabBar.scopes.join() === 'all,emoji,clipboard', 'tabs follow the settings');
+    check(popup._frame.panel.width === 300, 'and the size');
+    await screenshot('compact-light');
+    await t.type('address');
+    check(popup._list.items.every(({type}) => type !== 'quill' && type !== 'action'),
+        'a hidden tab is not searched');
+    settings.set_strv('tabs', ['quill']);
+    check(!popup._tabBar.tabs.visible, 'a single tab needs no tab bar');
+    settings.set_strv('tabs', []);
+    check(popup._tabBar.scopes.length === 4, 'some tab always stays on');
+    popup.close();
+    settings.set_string('popup-position', 'pointer');
+    t.input.move(200, 100);
+    await sleep(50);
+    popup.open('clipboard', t.anchor);
+    check(popup._frame.panel.x === 200, 'opens at the pointer');
+    popup.close();
+    for (const key of settings.settings_schema.list_keys())
+        settings.reset(key);
+
+    const low = {x: 1270, y: 690, width: 2, height: 18};
+    popup.open('clipboard', low);
+    await sleep(200);
+    const {panel} = popup._frame;
+    check(panel.y + panel.height <= low.y && panel.x + panel.width <= 1280,
+        'opens above the anchor at the bottom of the screen');
+    popup.close();
+}
+
+async function testStyles(t) {
+    const context = St.ThemeContext.get_for_stage(global.stage);
+    const themes = 'resource:///org/gnome/shell/theme';
+    for (const [name, uri] of [
+        ['yaru', 'file:///usr/share/gnome-shell/theme/Yaru/gnome-shell.css'],
+        ['light', `${themes}/gnome-shell-light.css`],
+        ['high-contrast', `${themes}/gnome-shell-high-contrast.css`],
+    ]) {
+        const file = Gio.File.new_for_uri(uri);
+        if (!shots || !file.query_exists(null))
+            continue;
+        const old = context.get_theme();
+        const other = new St.Theme({default_stylesheet: file});
+        other.load_stylesheet(source.get_child('stylesheet.css'));
+        context.set_theme(other);
+        await t.open();
+        await screenshot(`style-${name}`);
+        t.popup.close();
+        await sleep(200);
+        context.set_theme(old);
+    }
+
+    // As on a HiDPI screen
+    t.settings.set_int('popup-width', 300);
+    t.settings.set_int('popup-height', 300);
+    context.scale_factor = 2;
+    await t.open();
+    check(t.popup._frame.panel.width === 600, 'scales with the screen');
+    await screenshot('scale-2');
+    await checkQr(t, 'https://gnome.org', 'qr-scale-2');
+    context.scale_factor = 1;
+    t.settings.reset('popup-width');
+    t.settings.reset('popup-height');
+}
+
+async function testIndicator({settings, calls, click, modalCount, Indicator, PasteStack}) {
+    const stack = new PasteStack();
+    const indicator = new Indicator({
+        settings,
+        stack,
+        onOpen: () => calls.push({opened: Main.modalCount}),
+        onCopyScreenText: () => {},
+        onToggleShelf: () => {},
+        openPrefs: () => {},
+    });
+    Main.panel.addToStatusArea('satchel-test', indicator);
+    await sleep(100);
+    stack.push('1');
+    stack.push('2');
+    indicator.menu.open();
+    await sleep(100);
+    await screenshot('menu');
+    check(indicator._countLabel.visible && indicator._countLabel.text === '2', 'stack count shown');
+    await click(indicator._collectItem);
+    check(stack.collecting, 'collect switch works');
+    settings.set_boolean('show-indicator', false);
+    check(!indicator.visible, 'top bar icon can be hidden');
+    settings.set_boolean('show-indicator', true);
+    await sleep(50);
+    settings.set_boolean('private-mode', true);
+    await waitFor(() => indicator._icon.icon_name === 'view-conceal-symbolic', 'private mode icon');
+    indicator.menu.open();
+    await sleep(100);
+    await click(indicator.menu.firstMenuItem);
+    check(calls.at(-1).opened === modalCount, 'menu grab is released before the popup opens');
+    indicator.destroy();
+    // Neither may reach the destroyed actors.
+    settings.set_boolean('private-mode', false);
+    stack.push('3');
+}
+
+async function testDestroying(t) {
+    // The images are still loading, and the animation is still running.
+    await openTimed(t, 'clipboard');
+    t.popup.destroy();
+    t.popup.destroy();
+    await sleep(100);
+    check(Main.modalCount === t.modalCount, 'destroy while open releases the grab');
+    await t.store.addQuill('late', 'change after destroy');
+    const popup = new t.Popup(t.options);
+    popup.open('quill', t.anchor);
+    await sleep(200);
+    popup.close();
+    popup.destroy();
+    await sleep(200);
+}
+
+export function run() {
+    return runTest(async () => {
+        const context = await setUp();
+        for (const test of [
+            testOpening, testAlignment, testListAndSearch, testEmoji, testChoosing, testRealApp,
+            testClipCommands, testFiltersAndNotes, testQuill, testPreview, testManyClips, testSkimming, testSize,
+            testQr, testSettings, testStyles, testIndicator, testDestroying,
+        ]) {
+            report(test.name);
+            await test(context);
+        }
+        context.store.destroy();
     });
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">
+  <path d="M2 3h12v2H2zM4 7h8v2H4zM6 11h4v2H6z" fill="#222222"/>
+</svg>

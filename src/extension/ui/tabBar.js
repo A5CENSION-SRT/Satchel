@@ -20,6 +20,7 @@ export class TabBar {
         this._onScope = onScope;
         this._onGroup = onGroup;
         this._names = {
+            all: _('All'),
             clipboard: _('Clipboard'),
             quill: _('Quill'),
             emoji: _('Emoji'),
@@ -35,16 +36,18 @@ export class TabBar {
         this.groups = new St.BoxLayout({style_class: 'satchel-groups', visible: false});
     }
 
+    // The tabs in order, 'all' being the first.
     get scopes() {
         return [...this._buttons.keys()];
     }
 
     // At least one tab stays on, whatever the settings contain.
     setScopes(scopes) {
-        const known = scopes.filter(scope => scope in this._names);
+        const [all, ...names] = Object.keys(this._names);
+        const known = scopes.filter(scope => names.includes(scope));
         this.tabs.destroy_all_children();
         this._buttons.clear();
-        for (const scope of known.length > 0 ? known : Object.keys(this._names)) {
+        for (const scope of [all, ...known.length > 0 ? known : names]) {
             const button = new St.Button({
                 style_class: 'satchel-button',
                 label: this._names[scope],
@@ -57,14 +60,11 @@ export class TabBar {
         }
     }
 
-    // The opened tab only comes first in the results, and is shown in grey. A
-    // tab the search is limited to is shown in the accent colour.
-    sync({visible, scope, opened, showGroups, group}) {
-        this.tabs.visible = visible;
-        for (const [name, button] of this._buttons) {
-            button.checked = name === scope;
-            setSelected(button, scope === 'all' && name === opened);
-        }
+    // With a single tab besides All, there is nothing to choose.
+    sync({visible, scope, showGroups, group}) {
+        this.tabs.visible = visible && this._buttons.size > 2;
+        for (const [name, button] of this._buttons)
+            setSelected(button, name === scope);
 
         if (showGroups && this._groupButtons.size === 0)
             this._createGroups();

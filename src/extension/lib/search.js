@@ -127,6 +127,11 @@ function originalIndices(source) {
     return [...indices, start];
 }
 
+// Done ahead of time, this makes the first search as quick as the others.
+export function buildIndex(clips) {
+    clips.forEach(indexed);
+}
+
 // tabs lists the sections that may show up when scope is 'all'.
 export function search({
     query, scope, first, clips, emoji, limit = 60, tabs = ['clipboard', 'quill', 'emoji'],
@@ -170,6 +175,10 @@ export function search({
 
 // Best matches first: 0 is the exact tag, 1 the start of the tag, NO_RANK the rest.
 function rankClips(clips, type, words) {
+    // Opening the popup must not wait for the index.
+    if (words.length === 0)
+        return clips.map(clip => ({rank: NO_RANK, result: {type, clip}}));
+
     const phrase = words.join(' ');
     const matches = [];
     for (const clip of clips) {
@@ -177,9 +186,9 @@ function rankClips(clips, type, words) {
         if (!words.every(word => foldedTag.includes(word) || foldedText.includes(word)))
             continue;
         let rank = NO_RANK;
-        if (phrase && foldedTag === phrase)
+        if (foldedTag === phrase)
             rank = 0;
-        else if (phrase && foldedTag.startsWith(phrase))
+        else if (foldedTag.startsWith(phrase))
             rank = 1;
         matches.push({rank, result: {type, clip}});
     }

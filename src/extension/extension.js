@@ -129,6 +129,7 @@ export default class SatchelExtension extends Extension {
             this._monitor.maxBytes = this._settings.get_int('max-clip-size') * 1024 * 1024;
         }, this);
         this._paster = new Paster({monitor: this._monitor});
+        this._popup.prepare();
     }
 
     _togglePopup(first) {

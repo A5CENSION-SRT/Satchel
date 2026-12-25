@@ -17,6 +17,7 @@ drag signals -> ShelfController -> shelf/shelf.js (separate GTK 4 process)
 - GJS can't implement `Meta.SelectionSource.read_async()`, so a clip goes back on the clipboard in one format, offered under several names.
 - Blur my Shell blurs any actor with the style class `popup-menu-content` below a direct child of `Main.uiGroup`, removes its background and adds `bms-popup-blurred` to it. The class `bms-popup-blur-skip` opts out, `bms-popup-blur-target` opts in.
 - GdkPixbuf's `*_async` loaders block the main loop for 200 to 370 ms with a 4K PNG; `get_file_info_async()` only reads the size. `St.TextureCache.load_file_async()` does not block, but never reports an unreadable file.
+- The stage's `presented` signal can't be used from GJS; `after-update` works. One notch of a mouse wheel arrives as two events, one smooth and one with a direction.
 - When an app exits, Mutter puts its text back on the clipboard without a password manager's secret mark.
 - Call `launcher.close()` after `Meta.WaylandClient.new_subprocess()`, or the window of a stopped client stays on screen.
 - GNOME Shell 50 depends on GnomeQR (`gi://GnomeQR`), whose `generate_qr_code_async()` makes QR codes off the main thread. Its error message repeats the text, so it must not be logged or shown.
@@ -107,9 +108,21 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 
 ### ui/popup.js — `export class Popup`
 - `new Popup({store, emojiIndex, settings, onPaste, onAction, onStack, openPrefs})`
-- `open(first, anchor)` with `first` `'clipboard'` or `'quill'`; `close()`; `isOpen`.
+- `open(first, anchor)` with `first` `'clipboard'` or `'quill'`; `close()`; `isOpen`. `prepare()` draws it once, unseen, in idle time; call it when clips and emoji are loaded.
 - Follows the `tabs` and `popup-*` settings while open, without a restart. Ctrl+N and Ctrl+E open the Quill form inside the popup.
 - `onPaste({clip?, emoji?, plain, copyOnly})`, `onAction(actionId, clip)`, `onStack(clip)`. The popup closes itself before calling `onPaste` and `onAction`.
+
+| File in `ui/` | Job |
+|---|---|
+| `popup.js` | Holds the state and connects the parts below |
+| `frame.js`, `placement.js` | The window: panels, grab, animations, blur; and where it goes |
+| `resultList.js`, `rows.js`, `lineView.js` | The list and its selection; its rows; a column in which only the lines in view exist |
+| `results.js` | What the list shows |
+| `searchBox.js`, `tabBar.js`, `footer.js` | The controls around the list |
+| `keys.js`, `commands.js` | Which key does what; what can be done with a clip |
+| `quillForm.js`, `preview.js`, `qrView.js` | The other views |
+| `images.js`, `roundedImage.js` | Load images; draw them with round corners |
+| `details.js`, `labels.js`, `motion.js`, `warmUp.js` | Texts about a clip, label helpers, shared animation, first drawing |
 
 ### ui/indicator.js — `export const Indicator` (a `PanelMenu.Button`)
 - `new Indicator({settings, stack, onOpen, onCopyScreenText, onToggleShelf, openPrefs})`: menu with those entries, a private mode switch, a "Collect copies" switch and the stack count. The icon shows private mode.

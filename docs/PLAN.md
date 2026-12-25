@@ -20,13 +20,13 @@
 - With Blur my Shell installed, the popup takes on its blur for menus, with the user's own pipeline. Text stays readable over any window. A setting turns this off for Satchel.
 - Everything lines up on the same left and right edges, with or without a scroll bar. The popup is only as tall as its content needs.
 - An exact Quill name always ranks first.
-- Arrows move, Tab changes tab, Enter pastes and copies, Shift+Enter pastes as plain text, Ctrl+P pins.
+- Arrows move, Tab changes tab, Enter pastes and copies, Shift+Enter pastes as plain text, Ctrl+P pins, Ctrl+F filters, Ctrl+Home and Ctrl+End go to the first and last item.
 
 **Clipboard**: text, images, files, links, colours and emoji. Pins, tags, reordering, private mode and merged duplicates. Entries marked secret by password managers are skipped.
 
 - Each row names its kind: text, link, email, phone number, colour, image or files. Details follow in a second line, such as "Text, 3 lines, 142 characters, 5 min ago" or "PNG image, 1920 × 1080, 240 kB".
 - Images show a thumbnail and are labelled as images. Files show their names and count.
-- A preview beside the popup follows the selection at once, so that clips can be skimmed with the arrow keys. Ctrl+I or a button turns it on and off. It shows the full text or a large image, with kind, size, length, formats and when it was copied and last used.
+- A card beside the selected row shows what the row leaves out, the full text or a large image, and follows the selection at once, so that clips can be skimmed with the arrow keys. Ctrl+I or a button goes from there to all details, and then turns it off. The details are kind, size, length, formats and when it was copied and last used.
 - The source app is shown when it is known.
 - Phone numbers are recognised with or without a country code, but not dates, prices, IP addresses or other long numbers. Smart actions copy the number without spaces, or call it when an app handles `tel:` links.
 

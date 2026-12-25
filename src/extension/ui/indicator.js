@@ -37,9 +37,9 @@ class SatchelIndicator extends PanelMenu.Button {
         this.menu.addMenuItem(this._collectItem);
         this._clearItem = this.menu.addAction('', () => stack.clear());
 
-        const privateItem = new PopupMenu.PopupSwitchMenuItem(_('Private Mode'), false);
-        settings.bind('private-mode', privateItem, 'state', Gio.SettingsBindFlags.DEFAULT);
-        this.menu.addMenuItem(privateItem);
+        this._privateItem = new PopupMenu.PopupSwitchMenuItem(_('Private Mode'), false);
+        settings.bind('private-mode', this._privateItem, 'state', Gio.SettingsBindFlags.DEFAULT);
+        this.menu.addMenuItem(this._privateItem);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._addAction(_('Settings'), openPrefs);
@@ -50,6 +50,13 @@ class SatchelIndicator extends PanelMenu.Button {
         this.connect('destroy', () => stack.disconnect(this._stackId));
         this._syncIcon();
         this._syncStack();
+    }
+
+    // The settings outlive the actors, and would go on changing them.
+    destroy() {
+        Gio.Settings.unbind(this._privateItem, 'state');
+        Gio.Settings.unbind(this, 'visible');
+        super.destroy();
     }
 
     // Closes the menu before the action runs, so that its grab does not get in

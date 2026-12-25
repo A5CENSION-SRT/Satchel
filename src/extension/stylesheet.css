@@ -1,24 +1,68 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 /* Colours come from the Shell theme or are neutral greys, so that the popup
-   fits whichever style the Shell uses. The size is set from the settings. */
+   fits whichever style the Shell uses. The size is set from the settings.
+
+   Everything shares the same columns, counted from the edge of a panel's
+   content: icons are centred 24px from the left, text starts at 50px, and what
+   is on the right is centred 16px from there. */
+
+.satchel-panel {
+    padding: 0;
+    border-width: 1px;
+}
+
+/* The scroll bars have the padding on the right to themselves, so they never lie
+   over anything. All else keeps away from it by a margin. */
+.satchel-content {
+    padding: 8px 0 8px 8px;
+}
+
+.satchel-header,
+.satchel-tabs,
+.satchel-groups,
+.satchel-form,
+.satchel-qr,
+.satchel-placeholder,
+.satchel-footer {
+    margin-right: 8px;
+}
+
+.satchel-panel StScrollBar {
+    min-width: 4px;
+    padding: 0 2px;
+}
+
+.satchel-panel StScrollBar > .vhandle {
+    border: none;
+    border-radius: 2px;
+}
+
+.satchel-header {
+    margin-bottom: 8px;
+}
+
+.satchel-header-line {
+    spacing: 6px;
+}
 
 .satchel-entry {
-    margin: 2px 2px 6px;
-    border-radius: 14px;
+    padding: 8px 12px 8px 16px;
+    border-radius: 12px;
+}
+
+.satchel-entry StLabel.hint-text {
+    margin: 0;
 }
 
 .satchel-entry-icon {
     icon-size: 16px;
-    padding: 0 6px 0 2px;
+    padding: 0 12px 0 0;
 }
 
-.satchel-tabs {
-    margin: 0 2px 6px;
-}
-
+.satchel-tabs,
 .satchel-groups {
-    margin: 0 2px 6px;
+    margin-bottom: 8px;
 }
 
 .satchel-button {
@@ -27,67 +71,81 @@
     transition-duration: 100ms;
 }
 
-.satchel-groups .satchel-button {
-    padding: 6px;
-}
-
 .satchel-button StIcon {
     icon-size: 16px;
+}
+
+.satchel-icon-button,
+.satchel-groups .satchel-button {
+    padding: 8px;
 }
 
 .satchel-button:hover {
     background-color: rgba(128, 128, 128, 0.15);
 }
 
-.satchel-button:selected {
+.satchel-button:selected,
+.satchel-button:checked {
     background-color: rgba(128, 128, 128, 0.25);
 }
 
-.satchel-button:checked {
-    background-color: -st-accent-color;
-    color: -st-accent-fg-color;
-}
-
-/* The right side leaves room for the scroll bar. */
+/* Fades the row that is only partly visible. */
 .satchel-list {
-    padding: 0 10px 0 2px;
+    -st-vfade-offset: 16px;
 }
 
 .satchel-row {
-    padding: 6px 10px;
+    padding: 6px 8px;
 }
 
 .satchel-row-box {
-    spacing: 12px;
+    spacing: 10px;
 }
 
-/* The icon also sets the height of a one-line row. A min-height on the row
-   would let the scroll view squeeze taller rows down to it. */
+.satchel-compact .satchel-row {
+    padding: 2px 8px;
+}
+
+.satchel-compact .satchel-row-text {
+    spacing: 10px;
+}
+
+.satchel-icon-column {
+    width: 32px;
+    height: 32px;
+}
+
+.satchel-compact .satchel-icon-column {
+    height: 24px;
+}
+
 .satchel-row-icon {
     icon-size: 16px;
-    width: 24px;
-    height: 28px;
 }
 
 .satchel-swatch {
     width: 22px;
     height: 22px;
-    margin: 3px 0;
     border-radius: 7px;
     border: 1px solid rgba(128, 128, 128, 0.5);
-}
-
-.satchel-thumbnail {
-    width: 80px;
-    height: 48px;
 }
 
 .satchel-quill-name {
     font-weight: bold;
 }
 
-.satchel-subtitle {
+.satchel-small {
     font-size: 0.9em;
+}
+
+.satchel-shortcut {
+    padding-right: 4px;
+}
+
+.satchel-number {
+    font-size: 0.85em;
+    width: 16px;
+    text-align: center;
 }
 
 .satchel-pin {
@@ -101,39 +159,109 @@
     background-color: rgba(128, 128, 128, 0.25);
 }
 
+.satchel-heading {
+    font-size: 0.9em;
+    font-weight: bold;
+    padding: 10px 16px 6px;
+}
+
 .satchel-emoji {
-    width: 39px;
     height: 39px;
     padding: 0;
     border-radius: 10px;
     font-size: 22px;
 }
 
+.satchel-badge {
+    font-size: 11px;
+    font-weight: bold;
+    padding: 0 4px;
+    border-radius: 6px;
+    background-color: -st-accent-color;
+    color: -st-accent-fg-color;
+}
+
+.satchel-placeholder {
+    padding: 24px 16px;
+}
+
 .satchel-footer {
-    padding: 6px 2px 0 10px;
+    padding-top: 8px;
+    padding-left: 16px;
     spacing: 4px;
 }
 
 .satchel-footer .satchel-button {
     font-size: 0.9em;
-    padding: 4px 8px;
 }
 
-.satchel-value {
-    margin-bottom: 0;
+.satchel-field-name {
+    font-size: 0.9em;
+    padding: 4px 16px;
 }
 
-.satchel-compact .satchel-row {
-    padding: 2px 10px;
+.satchel-card {
+    padding: 8px 0 8px 8px;
+    min-width: 160px;
 }
 
-.satchel-compact .satchel-row-icon {
-    height: 24px;
+.satchel-card-text {
+    padding: 2px 0 2px 6px;
+}
+
+.satchel-card-line {
+    font-size: 0.9em;
+    padding: 8px 14px 0 6px;
+}
+
+.satchel-chunks {
+    padding-right: 10px;
+}
+
+.satchel-picture {
+    margin-right: 8px;
+    border-radius: 11px;
+}
+
+.satchel-thumbnail {
+    border-radius: 6px;
+}
+
+/* Keeps the place of an image until it is there. */
+.satchel-loading {
+    background-color: rgba(128, 128, 128, 0.15);
+}
+
+.satchel-glyph {
+    font-size: 96px;
+}
+
+.satchel-facts {
+    font-size: 0.9em;
+    margin: 8px 14px 0 6px;
+    padding: 8px 0 2px;
+    spacing: 3px;
+    border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.satchel-fact-name {
+    width: 88px;
+}
+
+/* A QR code must be dark on white to be readable, whatever the style. */
+.satchel-qr-paper {
+    background-color: #ffffff;
+    border-radius: 10px;
+}
+
+.satchel-qr-caption {
+    padding: 8px 16px 0;
 }
 
 /* A fixed style, for people who want it to differ from the Shell. The colours
    are the ones of the Shell's own light and dark menus. */
 .satchel-light,
+.satchel-light .popup-menu-content,
 .satchel-light .popup-menu-item,
 .satchel-light .popup-menu-item:selected,
 .satchel-light StEntry,
@@ -160,6 +288,7 @@
 }
 
 .satchel-dark,
+.satchel-dark .popup-menu-content,
 .satchel-dark .popup-menu-item,
 .satchel-dark .popup-menu-item:selected,
 .satchel-dark StEntry,
@@ -185,8 +314,27 @@
     color: rgba(255, 255, 255, 0.7);
 }
 
-/* The accent colour keeps its own text colour in both. */
-.satchel-light .satchel-button:checked,
-.satchel-dark .satchel-button:checked {
-    color: -st-accent-fg-color;
+/* Blur my Shell takes away the background of every menu, also of those it does
+   not blur, so a panel needs one of its own. */
+.bms-popup-background-dark .satchel-dark-glass .satchel-panel,
+.bms-popup-background-light .satchel-dark-glass .satchel-panel,
+.bms-popup-surface-dark .satchel-dark-glass .satchel-panel,
+.bms-popup-surface-light .satchel-dark-glass .satchel-panel {
+    background-color: #36363a !important;
+}
+
+.bms-popup-background-dark .satchel-light-glass .satchel-panel,
+.bms-popup-background-light .satchel-light-glass .satchel-panel,
+.bms-popup-surface-dark .satchel-light-glass .satchel-panel,
+.bms-popup-surface-light .satchel-light-glass .satchel-panel {
+    background-color: #fafafb !important;
+}
+
+/* The glass shows through this layer, but text stays readable over any window. */
+.satchel-dark-glass .satchel-panel.bms-popup-blurred {
+    background-color: rgba(30, 30, 34, 0.8) !important;
+}
+
+.satchel-light-glass .satchel-panel.bms-popup-blurred {
+    background-color: rgba(250, 250, 251, 0.88) !important;
 }
