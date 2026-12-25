@@ -10,6 +10,10 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+const SATCHEL_ICON = new Gio.FileIcon({
+    file: Gio.File.new_for_uri(import.meta.url).get_parent().get_child('satchel-symbolic.svg'),
+});
+
 export const Indicator = GObject.registerClass(
 class SatchelIndicator extends PanelMenu.Button {
     _init({settings, stack, onOpen, onCopyScreenText, onToggleShelf, openPrefs}) {
@@ -69,8 +73,8 @@ class SatchelIndicator extends PanelMenu.Button {
     }
 
     _syncIcon() {
-        this._icon.icon_name = this._settings.get_boolean('private-mode')
-            ? 'view-conceal-symbolic' : 'edit-paste-symbolic';
+        this._icon.gicon = this._settings.get_boolean('private-mode')
+            ? new Gio.ThemedIcon({name: 'view-conceal-symbolic'}) : SATCHEL_ICON;
     }
 
     _syncStack() {
