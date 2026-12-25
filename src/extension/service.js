@@ -57,7 +57,7 @@ export class Service {
     async AddQuill(tag, text) {
         requireValue(tag);
         requireValue(text);
-        const clip = await this._store.addQuill(tag.trim(), text);
+        const clip = await this._store.addQuill(tag, text);
         return clip.id;
     }
 
@@ -65,7 +65,11 @@ export class Service {
     UpdateQuill(id, tag, text) {
         this._requireQuill(id);
         requireValue(tag);
-        this._store.setTag(id, tag.trim());
+        const name = tag.trim();
+        const owner = this._store.quillNamed(name);
+        if (owner && owner.id !== id && name !== this._store.get(id).tag)
+            throw invalidArgument('Another Quill entry has this name');
+        this._store.setTag(id, name);
         this._store.setText(id, text);
     }
 

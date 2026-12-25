@@ -23,6 +23,8 @@ const DIM_OPACITY = 170;
 const KIND_ICONS = {
     text: 'text-x-generic-symbolic',
     link: 'web-browser-symbolic',
+    email: 'mail-unread-symbolic',
+    phone: 'call-start-symbolic',
     color: 'color-select-symbolic',
     image: 'image-x-generic-symbolic',
     files: 'folder-symbolic',

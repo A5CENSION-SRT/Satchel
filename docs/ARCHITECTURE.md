@@ -47,8 +47,8 @@ Kept in `~/.local/share/satchel/`: `clips.json` (index) and `blobs/`. Directory 
 ## Modules (all under `src/extension/`)
 
 ### lib/store.js — `export class Store`
-Uses Gio and GLib only. All I/O is async.
-- `new Store({dir, historyLimit = 100})`
+Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
+- `new Store({dir, historyLimit = 100, undoTime})`; `undoTime` in ms is for tests.
 - `async load()`; a missing file is an empty store. A corrupt index is renamed to `clips.json.broken`, never deleted.
 - `clips` — array in display order: pinned first (manual order), then unpinned (newest first).
 - `async add({text, formats: [{mime, bytes}], app})` -> clip. `bytes` is `GLib.Bytes`. Equal content moves to the top and keeps its pin and tag. `kind` is worked out here via `detectKind`.
@@ -82,8 +82,11 @@ Uses Gio and GLib only. All I/O is async.
 - `export function actionsFor(clip)` -> `[{id, label, icon}]`; `export function applyAction(id, clip)` -> `{text}` to paste, `{text, copyOnly: true}` to copy, `{uri}` to open, or null when it does not apply.
 - Actions: open link, write email, call number, copy number without spaces, format JSON, upper/lower/title case, trim whitespace. `export function parseColor(text)` -> CSS colour string or null.
 
+### lib/phone.js
+- `export function parsePhone(text)` -> the number as dialled, or null.
+
 ### lib/backup.js
-- `export function exportQuills(quills)` -> JSON text, from `[{tag, text}]`; `export function parseQuills(json)` -> `[{tag, text}]`, or throws an error with a message fit to show.
+- `export function exportQuills(quills)` -> JSON as bytes, from `[{tag, text}]`; `export function parseQuills(bytes)` -> `[{tag, text}]`, or throws an error with a message fit to show.
 
 ### platform/clipboardMonitor.js — `export class ClipboardMonitor`
 - `new ClipboardMonitor({onClip, isPaused, maxBytes})`; `onClip({text, formats, app})`, `app` being the name of the focused app or ''. `isPaused` is a function called at copy time; `maxBytes` is a number and can be set later as a property.

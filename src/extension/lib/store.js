@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 import {parseColor} from './actions.js';
+import {parsePhone} from './phone.js';
+import {foldName} from './search.js';
 
+Gio._promisify(GdkPixbuf.Pixbuf, 'get_file_info_async', 'get_file_info_finish');
 Gio._promisify(Gio.File.prototype, 'delete_async');
 Gio._promisify(Gio.File.prototype, 'enumerate_children_async');
 Gio._promisify(Gio.File.prototype, 'load_bytes_async');
@@ -17,8 +21,12 @@ Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async');
 
 const PRIORITY = GLib.PRIORITY_DEFAULT;
 const SAVE_DELAY = 500;
+const UNDO_TIME = 5 * 60 * 1000;
+const DAY = 24 * 60 * 60 * 1000;
 const HASH_CHUNK = 1024 * 1024;
-const KINDS = ['text', 'link', 'color', 'image', 'files'];
+const MAX_CONTACT_LENGTH = 320;
+const KINDS = ['text', 'link', 'email', 'phone', 'color', 'image', 'files'];
+const EMAIL = /^[^\s@<>()[\]\\,;:"?&#%/]+@([\p{L}\d-]+\.)+\p{L}{2,}$/u;
 const COPIED_FILES = 'x-special/gnome-copied-files';
 const URI_LIST = 'text/uri-list';
 
@@ -41,31 +49,46 @@ export function detectKind(text, mimes) {
     // Office apps offer a picture of copied text as well; the text matters more.
     if (!text.trim() && mimes.some(mime => mime.startsWith('image/')))
         return 'image';
-    if (/^(https?:\/\/|mailto:)\S+$/i.test(text.trim()))
+    const trimmed = text.trim();
+    if (/^https?:\/\/\S+$/i.test(trimmed))
         return 'link';
-    return parseColor(text) ? 'color' : 'text';
+    // Clips can be megabytes long, so look closer only at short ones.
+    if (trimmed.length > MAX_CONTACT_LENGTH)
+        return 'text';
+    if (/^mailto:\S+$/i.test(trimmed) || EMAIL.test(trimmed))
+        return 'email';
+    if (parsePhone(trimmed))
+        return 'phone';
+    return parseColor(trimmed) ? 'color' : 'text';
 }
 
 export class Store {
-    // dir is the path of the directory to keep everything in.
-    constructor({dir, historyLimit = 100}) {
+    // dir is the path of the directory to keep everything in; undoTime is in ms.
+    constructor({dir, historyLimit = 100, undoTime = UNDO_TIME}) {
         this.clips = [];
         this._dir = Gio.File.new_for_path(dir);
         this._index = this._dir.get_child('clips.json');
         this._blobs = this._dir.get_child('blobs');
         this._historyLimit = historyLimit;
+        this._maxAge = Infinity;
+        this._undoTime = undoTime;
+        // What undo() can bring back, oldest first.
+        this._removals = [];
         this._callbacks = new Map();
         this._nextHandler = 1;
         this._unusedBlobs = new Set();
         this._loaded = false;
         this._dirty = false;
         this._saveId = 0;
+        this._tidyId = 0;
         this._destroyed = false;
     }
 
     destroy() {
         this._destroyed = true;
         this._callbacks.clear();
+        this._forgetRemovals(this._removals);
+        this._setTidyTimer(Infinity);
         this.flush().catch(logSaveError);
     }
 
@@ -88,7 +111,7 @@ export class Store {
                 }
             }
 
-            if (this._trim())
+            if (this._tidy())
                 this._changed();
             else
                 this._notify();
@@ -100,11 +123,9 @@ export class Store {
     }
 
     // Returns null when there is nothing to keep.
-    add({text, formats}) {
+    add({text, formats, app = ''}) {
         return enqueue(async () => {
-            // Without the saved clips, the next save would replace them.
-            if (!this._loaded)
-                throw new Error('The clips are not loaded');
+            this._requireLoaded();
 
             const paths = copiedPaths(formats);
             if (paths.length > 0)
@@ -122,6 +143,7 @@ export class Store {
             let clip = this._findEqual(hash);
             if (!clip || (!clip.pinned && kind !== 'image')) {
                 const stored = await this._writeBlobs(formats);
+                const size = kind === 'image' ? await this._readImageSize(stored) : {};
                 // The clip can have been removed while the files were written.
                 clip = this._findEqual(hash);
                 if (clip) {
@@ -131,41 +153,69 @@ export class Store {
                     this.clips.push(clip);
                 }
                 clip.formats = stored;
+                Object.assign(clip, size);
             }
+            if (app)
+                clip.app = app;
             this.touch(clip.id);
             return clip;
         });
     }
 
+    // Names are unique: when an entry has this one already, it gets the new text.
     addQuill(tag, text) {
         return enqueue(() => {
-            if (!this._loaded)
-                throw new Error('The clips are not loaded');
-
-            const kind = detectKind(text, []);
-            const hash = hashText(kind, text);
+            this._requireLoaded();
+            let clip = this.quillNamed(tag);
+            if (clip?.kind === 'image')
+                throw new Error('A picture already has this name');
+            if (clip)
+                this.setText(clip.id, text);
             // One value may have several names, each with its own clip.
-            let clip = this.clips.find(c => c.hash === hash && (!c.tag || c.tag === tag));
-            if (!clip) {
-                clip = newClip(kind, text, hash);
-                this.clips.push(clip);
-            }
-            this.setTag(clip.id, tag);
+            clip ??= this._findOrAddText(text, other => !other.tag);
+            this.setTag(clip.id, tag.trim());
+            return clip;
+        });
+    }
+
+    quillNamed(tag) {
+        const name = foldName(tag);
+        return this.clips.find(clip => clip.tag && foldName(clip.tag) === name) ?? null;
+    }
+
+    addNote(text) {
+        return enqueue(() => {
+            this._requireLoaded();
+            const clip = this._findOrAddText(text);
+            clip.note = true;
+            this._pin(clip);
+            this._changed();
             return clip;
         });
     }
 
     remove(id) {
-        const clip = this.get(id);
-        if (!clip)
-            return;
-        this._discard([clip]);
-        this._changed();
+        this._removeUndoably(this.clips.filter(clip => clip.id === id));
     }
 
     clearUnpinned() {
-        this._discard(this.clips.filter(clip => !clip.pinned));
+        this._removeUndoably(this.clips.filter(clip => !clip.pinned));
+    }
+
+    get canUndo() {
+        return this._removals.at(-1)?.deadline > Date.now();
+    }
+
+    // Brings back the clips of the newest removal and returns their ids.
+    undo() {
+        if (!this.canUndo)
+            return [];
+        const {clips, order} = this._removals.pop();
+        // Backwards, so that the clip that came after each one is already there.
+        for (const clip of clips.toReversed())
+            this._bringBack(clip, order);
         this._changed();
+        return clips.map(({id}) => id).filter(id => this.get(id));
     }
 
     setPinned(id, pinned) {
@@ -173,9 +223,13 @@ export class Store {
         if (!clip || clip.pinned === pinned)
             return;
         clip.pinned = pinned;
-        // Only pinned clips have a tag.
-        if (!pinned)
+        if (!pinned) {
+            // Only pinned clips have a tag or are notes.
             clip.tag = '';
+            clip.note = false;
+            // Otherwise an old one would be cleared at once.
+            clip.used = Date.now();
+        }
         this._place(clip);
         this._changed();
     }
@@ -185,10 +239,8 @@ export class Store {
         if (!clip)
             return;
         clip.tag = tag;
-        if (tag && !clip.pinned) {
-            clip.pinned = true;
-            this._place(clip);
-        }
+        if (tag)
+            this._pin(clip);
         this._changed();
     }
 
@@ -234,7 +286,14 @@ export class Store {
 
     setHistoryLimit(limit) {
         this._historyLimit = limit;
-        if (this._trim())
+        if (this._tidy())
+            this._changed();
+    }
+
+    // 0 keeps unpinned clips however old they are.
+    setAutoClearDays(days) {
+        this._maxAge = days > 0 ? days * DAY : Infinity;
+        if (this._tidy())
             this._changed();
     }
 
@@ -280,8 +339,32 @@ export class Store {
         return enqueue(() => this._save());
     }
 
+    // Without the saved clips, the next save would replace them.
+    _requireLoaded() {
+        if (!this._loaded)
+            throw new Error('The clips are not loaded');
+    }
+
     _findEqual(hash) {
         return this.clips.find(clip => clip.hash === hash);
+    }
+
+    _findOrAddText(text, isUsable = () => true) {
+        const kind = detectKind(text, []);
+        const hash = hashText(kind, text);
+        let clip = this.clips.find(other => other.hash === hash && isUsable(other));
+        if (!clip) {
+            clip = newClip(kind, text, hash);
+            this.clips.push(clip);
+        }
+        return clip;
+    }
+
+    _pin(clip) {
+        if (clip.pinned)
+            return;
+        clip.pinned = true;
+        this._place(clip);
     }
 
     // Last of the pinned clips, or first of the others.
@@ -289,6 +372,49 @@ export class Store {
         this.clips.splice(this.clips.indexOf(clip), 1);
         const firstUnpinned = this.clips.findIndex(({pinned}) => !pinned);
         this.clips.splice(firstUnpinned < 0 ? this.clips.length : firstUnpinned, 0, clip);
+    }
+
+    // The files stay until the removal can't be undone any more.
+    _removeUndoably(clips) {
+        if (clips.length === 0)
+            return;
+        this._removals.push({
+            clips,
+            order: this.clips,
+            deadline: Date.now() + this._undoTime,
+        });
+        this.clips = this.clips.filter(clip => !clips.includes(clip));
+        this._changed();
+    }
+
+    // order is the list of clips from before the removal.
+    _bringBack(clip, order) {
+        // Names are unique. Without its name, the clip is still pinned.
+        if (clip.tag && this.quillNamed(clip.tag))
+            clip.tag = '';
+        // The same content may have been copied, pinned or named again since.
+        const equals = this.clips.filter(({hash}) => hash === clip.hash);
+        if (equals.some(({pinned, tag}) =>
+            (pinned || !clip.pinned) && (!clip.tag || clip.tag === tag))) {
+            this._release(clip);
+            return;
+        }
+        this._discard(equals.filter(({pinned}) => !pinned));
+
+        const next = order.slice(order.indexOf(clip) + 1).find(
+            other => other.pinned === clip.pinned && this.clips.includes(other));
+        const groupEnd = clip.pinned
+            ? this.clips.filter(({pinned}) => pinned).length : this.clips.length;
+        this.clips.splice(next ? this.clips.indexOf(next) : groupEnd, 0, clip);
+    }
+
+    _forgetRemovals(removals) {
+        if (removals.length === 0)
+            return;
+        removals.forEach(({clips}) => clips.forEach(clip => this._release(clip)));
+        this._removals = this._removals.filter(removal => !removals.includes(removal));
+        // Files are deleted by a save.
+        this._dirty = true;
     }
 
     _discard(clips) {
@@ -303,14 +429,44 @@ export class Store {
             this._unusedBlobs.add(blob);
     }
 
-    _trim() {
-        const excess = this.clips.filter(clip => !clip.pinned).slice(this._historyLimit);
+    // Drops all that is too old or too much, and sets the timer for what is next to
+    // get too old. Returns whether something was dropped.
+    _tidy() {
+        const now = Date.now();
+        const expired = this._removals.filter(({deadline}) => deadline <= now);
+        this._forgetRemovals(expired);
+
+        const unpinned = this.clips.filter(({pinned}) => !pinned);
+        const isExcess = ({used}, index) =>
+            index >= this._historyLimit || used + this._maxAge <= now;
+        const excess = unpinned.filter(isExcess);
         this._discard(excess);
-        return excess.length > 0;
+
+        const next = Math.min(
+            ...this._removals.map(({deadline}) => deadline),
+            ...unpinned.filter(clip => !excess.includes(clip)).map(({used}) => used + this._maxAge));
+        this._setTidyTimer(next - now);
+        return expired.length + excess.length > 0;
+    }
+
+    // No timer runs while nothing can get too old.
+    _setTidyTimer(delay) {
+        if (this._tidyId)
+            GLib.Source.remove(this._tidyId);
+        this._tidyId = 0;
+        if (delay === Infinity || this._destroyed)
+            return;
+        // In seconds, because a year in milliseconds is too large a number here.
+        this._tidyId = GLib.timeout_add_seconds(PRIORITY, Math.ceil(delay / 1000), () => {
+            this._tidyId = 0;
+            if (this._tidy())
+                this._changed();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     _changed() {
-        this._trim();
+        this._tidy();
         this._dirty = true;
         this._notify();
         if (this._saveId || this._destroyed)
@@ -407,6 +563,18 @@ export class Store {
         return stored;
     }
 
+    async _readImageSize(formats) {
+        const {blob} = formats.find(({mime}) => mime.startsWith('image/'));
+        try {
+            const [format, width, height] = await GdkPixbuf.Pixbuf.get_file_info_async(
+                this._blobs.get_child(blob).get_path(), null);
+            return format ? {width, height} : {};
+        } catch {
+            // The size is only shown to the user, so a clip is fine without it.
+            return {};
+        }
+    }
+
     async _deleteBlob(blob) {
         try {
             await this._blobs.get_child(blob).delete_async(PRIORITY, null);
@@ -427,6 +595,10 @@ function newClip(kind, text, hash) {
         hash,
         pinned: false,
         tag: '',
+        note: false,
+        app: '',
+        width: 0,
+        height: 0,
         created: now,
         used: now,
     };
@@ -448,16 +620,29 @@ function validClips(entries, blobs) {
         if (!entry.text && formats.length === 0)
             continue;
 
+        const {text} = entry;
+        let {kind, hash} = entry;
+        if (kind !== 'image' && kind !== 'files') {
+            // An older version may have known fewer kinds.
+            kind = detectKind(text, formats.map(({mime}) => mime));
+            if (kind !== entry.kind)
+                hash = hashText(kind, text);
+        }
         const tag = typeof entry.tag === 'string' ? entry.tag : '';
+        const note = entry.note === true;
         ids.add(entry.id);
         clips.push({
             id: entry.id,
-            kind: entry.kind,
-            text: entry.text,
+            kind,
+            text,
             formats: formats.map(({mime, blob, size}) => ({mime, blob, size: Number(size) || 0})),
-            hash: entry.hash,
-            pinned: entry.pinned === true || tag !== '',
+            hash,
+            pinned: entry.pinned === true || tag !== '' || note,
             tag,
+            note,
+            app: typeof entry.app === 'string' ? entry.app : '',
+            width: Number(entry.width) || 0,
+            height: Number(entry.height) || 0,
             created: Number(entry.created) || 0,
             used: Number(entry.used) || 0,
         });

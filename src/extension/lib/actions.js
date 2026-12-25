@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import {parsePhone} from './phone.js';
+
 // The menu tries every action to see which apply; on longer texts that would be
 // slow enough to notice.
 const MAX_LENGTH = 50000;
@@ -11,6 +13,28 @@ const ACTIONS = [
         label: 'Open Link',
         icon: 'web-browser-symbolic',
         run: (text, kind) => kind === 'link' ? {uri: text.trim()} : null,
+    },
+    {
+        id: 'write-email',
+        label: 'Write Email',
+        icon: 'mail-send-symbolic',
+        run: (text, kind) => kind === 'email'
+            ? {uri: `mailto:${text.trim().replace(/^mailto:/i, '')}`} : null,
+    },
+    {
+        id: 'call-number',
+        label: 'Call Number',
+        icon: 'call-start-symbolic',
+        run: (text, kind) => kind === 'phone' ? {uri: `tel:${parsePhone(text)}`} : null,
+    },
+    {
+        id: 'copy-number',
+        label: 'Copy Number without Spaces',
+        icon: 'edit-copy-symbolic',
+        run: (text, kind) => {
+            const number = kind === 'phone' ? changed(text, parsePhone(text)) : null;
+            return number && {...number, copyOnly: true};
+        },
     },
     {
         id: 'format-json',

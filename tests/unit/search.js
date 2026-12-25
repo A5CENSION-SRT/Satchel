@@ -4,7 +4,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 import {EmojiIndex} from '../../src/extension/lib/emoji.js';
-import {fold, search} from '../../src/extension/lib/search.js';
+import {FILTERS, findMatches, fold, search} from '../../src/extension/lib/search.js';
 import {equal, ok, run, sourceDir} from './testing.js';
 
 const emoji = new EmojiIndex();
@@ -20,6 +20,7 @@ const clips = [
 const find = (query, options = {}) =>
     search({query, scope: 'all', first: 'clipboard', clips, emoji, ...options});
 const texts = results => results.map(result => result.clip?.text ?? result.emoji.c);
+const chars = (query, limit) => emoji.search(query, limit).map(({c}) => c);
 const names = (query, limit = 5) => emoji.search(query, limit).map(({n}) => n);
 
 await run({
@@ -81,26 +82,141 @@ await run({
         equal(find('after', {clips: [edited], scope: 'clipboard'}).length, 1, 'after');
     },
 
+    'filters by kind, note and pin'() {
+        const of = (kind, text, more = {}) => ({...clip(text), kind, ...more});
+        const mixed = [
+            of('phone', '555 123 4567', {tag: 'work', pinned: true}),
+            of('text', 'buy a cat', {note: true, pinned: true}),
+            of('link', 'https://cat.org', {pinned: true}),
+            of('link', 'https://dog.org'),
+            of('files', '/tmp/cat.txt'),
+            of('text', 'file:///tmp'),
+            of('image', ''),
+        ];
+        const filtered = (query, options) => texts(find(query, {clips: mixed, ...options}));
+        const cases = {
+            'link:': ['https://cat.org', 'https://dog.org'],
+            'link: cat': ['https://cat.org'],
+            ' Link:cat': ['https://cat.org'],
+            'link: pinned:': ['https://cat.org'],
+            'phone: link: pinned:': ['https://cat.org', '555 123 4567'],
+            'pinned: note:': ['buy a cat'],
+            'text: file: cat': ['buy a cat', '/tmp/cat.txt'],
+            'image:': [''],
+            'color:': [],
+            'image: cat': [],
+            'phone: work': ['555 123 4567'],
+        };
+        for (const [query, expected] of Object.entries(cases))
+            equal(filtered(query), expected, query);
+        equal(filtered('phone:', {scope: 'clipboard'}).length, 1, 'clipboard scope');
+        equal(filtered('phone:', {first: 'quill'}).length, 1, 'quill first');
+        equal(filtered('link:', {scope: 'emoji'}), [], 'no emoji');
+        equal(filtered('file:///tmp'), ['file:///tmp'], 'an address is not a filter');
+        equal(filtered('cat link:'), [], 'only at the start');
+        for (const {id} of FILTERS)
+            find(`${id}: x`).forEach(({clip: c}) => ok(c, id));
+    },
+
+    'finds what to highlight in the original text'() {
+        const marked = (text, query) => findMatches(text, query)
+            .map(([start, end]) => text.slice(start, end));
+        const cases = [
+            ['Hello hello', 'HELLO', ['Hello', 'hello']],
+            ['abcabc', 'bc ab', ['abcabc']],
+            ['aaa', 'aa', ['aa']],
+            ['nothing', 'x', []],
+            ['nothing', ' ', []],
+            ['', 'x', []],
+            ['Café au lait', 'cafe LAIT', ['Café', 'lait']],
+            ['cafe\u0301 noir', 'cafe noir', ['cafe\u0301', 'noir']],
+            ['cafe\u0301 noir', 'caf', ['caf']],
+            ['CAFE\u0301', 'é', ['E\u0301']],
+            ['👩‍🚀🎉 é party', 'party', ['party']],
+            ['Straße é', 'straße', ['Straße']],
+            ['İstanbul', 'istan', ['İstan']],
+            ['ΟΔΟΣ 1', 'οδος', ['ΟΔΟΣ']],
+            ['it’s', "it's", ['it’s']],
+            ['한글', '하', ['한']],
+            ['see https://a.org', 'link: a.org', ['a.org']],
+            ['a.b*c', '.b*', ['.b*']],
+        ];
+        for (const [text, query, expected] of cases)
+            equal(marked(text, query), expected, `${text} / ${query}`);
+        equal(findMatches('👍 ok', 'ok'), [[3, 5]], 'string indices');
+    },
+
     'finds emoji by meaning'() {
         ok(names('sad').some(name => name.endsWith('face')), 'sad face');
         equal(names('red heart', 1), ['red heart'], 'exact name');
-        equal(names('dog', 1), ['dog'], 'name before keyword');
+        equal(names('whale', 1), ['whale'], 'exact name before part of a name');
         equal(names('pinata', 1), ['piñata'], 'accents');
         equal(names('flag india', 1), ['flag: India'], 'punctuation');
         ok(names('sunfl').includes('sunflower'), 'prefix');
         equal(names('qqqq'), [], 'no match');
     },
 
-    'puts recent emoji first among equals'() {
-        emoji.recent = ['😭'];
-        ok(names('crying').includes('loudly crying face'), 'found');
-        equal(names('crying', 1), ['loudly crying face'], 'recent first');
-        equal(names('', 1), ['loudly crying face'], 'empty query');
-        emoji.recent = ['😄'];
-        equal(names('smile', 1), ['grinning face with smiling eyes'], 'keyword equals name word');
-        emoji.recent = ['😃'];
-        equal(names('grinning face', 1), ['grinning face'], 'exact name still wins');
-        emoji.recent = [];
+    'lists common emoji first'() {
+        const firsts = {
+            'heart': '❤️', 'red heart': '❤️', 'hea': '❤️', 'love': '❤️', 'smile': '😊',
+            'laugh': '😂', 'sad': '😭', 'cry': '😭', 'think': '🤔', 'kiss': '😘', 'dog': '🐶',
+            'cat': '🐱', 'car': '🚗', 'x': '❌', 'star': '⭐', 'fire': '🔥', 'ok': '👌',
+            'thumbs': '👍', 'thanks': '🙏', 'party': '🎉', 'birthday': '🎉', 'money': '💰',
+            'hi': '👋', 'phone': '📱', 'india': '🇮🇳',
+        };
+        for (const [query, expected] of Object.entries(firsts))
+            equal(chars(query, 1), [expected], query);
+        equal(chars('', 2), ['😂', '❤️'], 'empty query');
+        const hearts = chars('heart', 5000);
+        ok(['💘', '🫀', '👩‍❤️‍👨'].every(c => hearts.includes(c)), 'rare ones are listed too');
+        ok(hearts.indexOf('🫀') > hearts.indexOf('💔'), 'further down');
+    },
+
+    'weighs how much an emoji is used'() {
+        const use = (c, times) => {
+            for (let i = 0; i < times; i++)
+                emoji.use(c);
+        };
+        const count = chars('heart', 5000).length;
+        use('💘', 1);
+        equal(chars('heart', 1), ['❤️'], 'one use is not enough');
+        equal(chars('', 2), ['💘', '😂'], 'but it leads the list without a query');
+        use('💘', 2);
+        equal(chars('heart', 2), ['💘', '❤️'], 'three are');
+        equal(chars('heart', 5000).length, count, 'nothing is left out');
+        use('❤️', 5);
+        equal(chars('heart', 2), ['❤️', '💘'], 'what is used more now comes first');
+        use('🐳', 40);
+        equal(chars('heart', 1), ['❤️'], 'and stays first');
+        ok(emoji.usage['💘'] < 1, 'use fades');
+        use('🐳', 100);
+        equal(Object.keys(emoji.usage), ['🐳'], 'and is forgotten');
+
+        // The "art" in "heart" is no match for the word "art".
+        emoji.usage = {'❤️': 33};
+        const art = chars('art', 5000);
+        ok(art.indexOf('❤️') > art.indexOf('🥋'), 'real matches stay above parts of words');
+
+        emoji.usage = {};
+        for (const {c} of emoji.list(0).concat(emoji.list(1)).slice(0, 300))
+            emoji.use(c);
+        ok(Object.keys(emoji.usage).length < 80, 'only so many are kept');
+        emoji.usage = {};
+    },
+
+    'ignores punctuation in emoji names'() {
+        for (const query of ['thumbs-up', 'Thumbs, up', '(thumbs) up:', 'thumbs up.'])
+            equal(names(query, 1), ['thumbs up'], query);
+        equal(names('flag: Côte d’Ivoire', 1), ['flag: Côte d’Ivoire'], 'flag');
+        equal([names('-'), names(': .')], [[], []], 'nothing but punctuation');
+        equal(texts(find('me@example.org')), ['me@example.org'], 'clips are not affected');
+    },
+
+    'finds every emoji by its full name'() {
+        const all = emoji.search('', 5000);
+        equal(all.length, 1914, 'count');
+        const missing = all.filter(({c, n}) => !chars(n, 20).includes(c));
+        equal(missing.map(({n}) => n), [], 'among the first 20');
     },
 
     'every group has emoji'() {
@@ -125,5 +241,11 @@ await run({
         print(`# first ${cold} ms, median ${median} ms, slowest ${worst} ms`);
         // Far above the 5 ms target, so that a busy build machine does not fail.
         ok(median < 20, 'median search time');
+
+        const start = GLib.get_monotonic_time();
+        many.slice(0, 60).forEach(({text}) => findMatches(text.slice(0, 300), 'e café'));
+        const highlighting = (GLib.get_monotonic_time() - start) / 1000;
+        print(`# highlighting 60 rows ${highlighting} ms`);
+        ok(highlighting < 50, 'highlighting time');
     },
 });

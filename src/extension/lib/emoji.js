@@ -19,25 +19,56 @@ const GROUPS = [
     {id: 9, name: 'Flags', icon: 'emoji-flags-symbolic'},
 ];
 
+// Commonly used emoji, the most common first.
+const COMMON = [
+    '😂', '❤️', '🤣', '👍', '😭', '🙏', '😊', '🥰', '😍', '😘', '🎉', '😁', '💕', '😅',
+    '😢', '🔥', '🥺', '😆', '🙂', '😉', '🤔', '🎂', '👏', '🥳', '😎', '👌', '💔', '💪',
+    '✨', '👀', '💯', '😀', '😄', '😃', '👋', '🙌', '🤗', '🤷', '🤦', '😱', '😴', '🙄',
+    '👎', '✅', '❌', '⭐', '😋', '😡', '😔', '💙', '💜', '💚', '💛', '🖤', '🤍', '🧡',
+    '🎁', '💀', '😞', '🎊', '☀️', '🌹', '🤝', '✌️', '🤞', '😬', '😇', '🚀', '💡', '☕',
+    '🐶', '🐱', '🚗', '📱', '💰', '🍕', '🎵', '😏', '😜', '🤩', '🤯', '🙃', '😐', '😒',
+    '😤', '😳', '😌', '🤤', '🤪', '🤫', '🤭', '🤮', '😷', '🤒', '🤓', '😈', '👻', '💩',
+    '🤖', '👑', '💖', '💋', '👉', '👈', '👆', '👇', '✋', '👊', '🫶', '🫡', '🥹', '🫠',
+    '💃', '🌸', '🌈', '🌙', '⚡', '❄️', '🌧️', '🌍', '🍻', '🍺', '🍷', '🍔', '🍎', '⚽',
+    '🏆', '🎮', '📷', '💻', '✉️', '📞', '📅', '📌', '📝', '📚', '💼', '💸', '🏠', '✈️',
+    '🚌', '🚲', '⏰', '🚨', '⚠️', '❓', '❗', '➡️', '🎯', '👶', '🌳', '🎄', '☺️',
+];
+
+// Added to the place in the list above; a lower sum is better.
+const EXACT_NAME = -50;
+const WORD_START = 50;
+const ONLY_KEYWORD = 10;
+// More than any amount of use makes up for.
+const INSIDE_WORD = 100 * COMMON.length;
+// Three uses in a row lift an emoji that is not in the list to its top.
+const PER_USE = -COMMON.length / 2.5;
+
+// All use counts fade with every use, so what is not used any more sinks again.
+// That also limits how many are kept: about 75.
+const FADE = 0.97;
+const FADED = 0.1;
+
 export class EmojiIndex {
     constructor() {
-        this.recent = [];
+        this.usage = {};
         this.groups = GROUPS;
         this._entries = [];
     }
 
     async load(file) {
         const [contents] = await file.load_contents_async(null);
+        const common = new Map(COMMON.map((c, index) => [c, index]));
         this._entries = JSON.parse(new TextDecoder().decode(contents)).map(
             ({c, n, k, g}) => {
                 // Spaces around every word let includes() find whole words
                 // (' cat ') and word starts (' cat').
-                const name = ` ${fold(n).replace(/[:,.“”()]/g, '')} `;
+                const name = ` ${splitWords(n).join(' ')} `;
                 return {
                     result: {c, n},
                     group: g,
+                    common: common.get(c) ?? common.size,
                     name,
-                    words: `${name}${fold(k.join(' '))} `,
+                    words: `${name}${splitWords(k.join(' ')).join(' ')} `,
                 };
             });
     }
@@ -47,36 +78,45 @@ export class EmojiIndex {
             .map(entry => entry.result);
     }
 
-    // An empty query lists the recent emoji, then all others.
+    use(c) {
+        const usage = {[c]: 0, ...this.usage};
+        for (const used of Object.keys(usage))
+            usage[used] *= FADE;
+        usage[c]++;
+        this.usage = Object.fromEntries(
+            Object.entries(usage).filter(([, count]) => count >= FADED));
+    }
+
+    // An empty query lists what was used, then the common emoji, then all others.
     search(query, limit) {
-        const words = fold(query).split(/\s+/).filter(word => word);
+        const words = splitWords(query);
+        if (words.length === 0 && query.trim())
+            return [];
         const phrase = ` ${words.join(' ')} `;
-        const recent = new Map(this.recent.map((c, index) => [c, index]));
+        const perUse = words.length > 0 ? PER_USE : -INSIDE_WORD;
 
         const matches = [];
-        for (const {result, name, words: haystack} of this._entries) {
-            const rank = name === phrase
-                ? 0 : Math.max(1, ...words.map(word => rankWord(word, haystack)));
-            if (rank < Infinity) {
-                matches.push({
-                    result,
-                    rank,
-                    recent: recent.get(result.c) ?? recent.size,
-                    inName: name.includes(phrase) ? 0 : 1,
-                });
-            }
+        for (const {result, common, name, words: haystack} of this._entries) {
+            if (!words.every(word => haystack.includes(word)))
+                continue;
+            let score = common + perUse * (this.usage[result.c] ?? 0);
+            if (name === phrase)
+                score += EXACT_NAME;
+            else if (!words.every(word => haystack.includes(` ${word}`)))
+                score += INSIDE_WORD;
+            else if (!words.every(word => haystack.includes(` ${word} `)))
+                score += WORD_START;
+            if (!name.includes(phrase))
+                score += ONLY_KEYWORD;
+            matches.push({result, score});
         }
         // The sort is stable, so the table's own order decides the rest.
-        matches.sort((a, b) => a.rank - b.rank || a.recent - b.recent || a.inName - b.inName);
-        return matches.slice(0, limit).map(match => match.result);
+        matches.sort((a, b) => a.score - b.score);
+        return matches.slice(0, limit).map(({result}) => result);
     }
 }
 
-// Lower is better. 0 is left for a query equal to the whole name.
-function rankWord(word, haystack) {
-    if (!haystack.includes(word))
-        return Infinity;
-    if (haystack.includes(` ${word} `))
-        return 1;
-    return haystack.includes(` ${word}`) ? 2 : 3;
+// Hyphens and the like separate words, so that "thumbs-up" finds "thumbs up".
+function splitWords(text) {
+    return fold(text).split(/[\s:,.“”()-]+/).filter(word => word);
 }

@@ -20,7 +20,7 @@ Shell tests run in a private headless Shell with its own settings and data, so t
 
 | Folder | Contains | May use |
 |---|---|---|
-| `src/extension/lib/` | Logic and storage | GLib and Gio only |
+| `src/extension/lib/` | Logic and storage | GLib, Gio and GdkPixbuf only |
 | `src/extension/platform/` | Clipboard, pasting, drags, screen capture | Shell and Mutter APIs |
 | `src/extension/ui/` | Popup and top bar menu | Shell toolkit |
 | `src/extension/shelf/` | Shelf window, a separate process | GTK 4 and libadwaita |

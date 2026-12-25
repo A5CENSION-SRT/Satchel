@@ -6,12 +6,20 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 
-import {ExtensionPreferences, gettext as _}
+import {ExtensionPreferences, gettext as _, ngettext}
     from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+import {exportQuills, MAX_BACKUP_SIZE, parseQuills} from './lib/backup.js';
+import {foldName} from './lib/search.js';
 import {SERVICE_PATH, SERVICE_XML} from './service.js';
 
+Gio._promisify(Adw.AlertDialog.prototype, 'choose', 'choose_finish');
+Gio._promisify(Gio.File.prototype, 'load_contents_async');
+Gio._promisify(Gio.File.prototype, 'query_info_async');
+Gio._promisify(Gio.File.prototype, 'replace_contents_bytes_async', 'replace_contents_finish');
 Gio._promisify(Gio.Subprocess.prototype, 'communicate_utf8_async');
+Gio._promisify(Gtk.FileDialog.prototype, 'open', 'open_finish');
+Gio._promisify(Gtk.FileDialog.prototype, 'save', 'save_finish');
 
 const ServiceProxy = Gio.DBusProxy.makeProxyWrapper(SERVICE_XML);
 
@@ -19,8 +27,10 @@ const TABS = ['clipboard', 'quill', 'emoji'];
 
 const APPEARANCE_KEYS = [
     'popup-width', 'popup-height', 'popup-position', 'popup-style', 'popup-density',
-    'show-key-hints',
+    'show-key-hints', 'show-preview', 'popup-blur',
 ];
+
+const BLUR_MY_SHELL = 'blur-my-shell@aunetx';
 
 // Where to look for shortcuts that are already taken.
 const SYSTEM_SHORTCUT_SCHEMAS = [
@@ -30,6 +40,10 @@ const SYSTEM_SHORTCUT_SCHEMAS = [
     'org.gnome.settings-daemon.plugins.media-keys',
     'org.gnome.shell.keybindings',
 ];
+
+// IBus takes these keys for its own emoji picker while a text field has focus.
+const IBUS_EMOJI_SCHEMA = 'org.freedesktop.ibus.panel.emoji';
+const IBUS_EMOJI_KEY = 'hotkey';
 
 export default class SatchelPreferences extends ExtensionPreferences {
     async fillPreferencesWindow(window) {
@@ -62,18 +76,24 @@ function iconButton(icon, tooltip, onClicked) {
     return button;
 }
 
+function showToast(window, title) {
+    window.add_toast(new Adw.Toast({title, use_markup: false}));
+}
+
 // Waits for a change over D-Bus, and tells the user when it did not work.
 async function request(window, promise) {
     try {
         await promise;
         return true;
     } catch (e) {
-        console.warn(`Satchel: ${e.message}`);
-        window.add_toast(new Adw.Toast({
-            title: _('That did not work. Check that Satchel is turned on.'),
-        }));
+        showRequestError(window, e);
         return false;
     }
+}
+
+function showRequestError(window, e) {
+    console.warn(`Satchel: ${e.message}`);
+    showToast(window, _('That did not work. Check that Satchel is turned on.'));
 }
 
 function confirm(window, heading, body, label, onConfirmed) {
@@ -141,6 +161,9 @@ function tabsGroup(settings) {
 
     let rows = [];
     const refresh = () => {
+        const focus = group.get_root()?.get_focus();
+        const focused = rows.find(({row}) => focus === row || focus?.is_ancestor(row));
+
         const shown = settings.get_strv('tabs').filter(tab => TABS.includes(tab));
         const save = tabs => settings.set_strv('tabs', tabs);
         const moved = (index, step) => {
@@ -149,12 +172,13 @@ function tabsGroup(settings) {
             return tabs;
         };
 
-        rows.forEach(row => group.remove(row));
+        rows.forEach(({row}) => group.remove(row));
         rows = [...shown, ...TABS.filter(tab => !shown.includes(tab))].map((tab, index) => {
             const isShown = index < shown.length;
             const up = iconButton('go-up-symbolic', _('Move Up'), () => save(moved(index, -1)));
             up.sensitive = isShown && index > 0;
-            const down = iconButton('go-down-symbolic', _('Move Down'), () => save(moved(index, 1)));
+            const down = iconButton('go-down-symbolic', _('Move Down'),
+                () => save(moved(index, 1)));
             down.sensitive = isShown && index < shown.length - 1;
             const toggle = new Gtk.Switch({
                 active: isShown,
@@ -166,10 +190,20 @@ function tabsGroup(settings) {
                 ? [...shown, tab] : shown.filter(other => other !== tab)));
 
             const row = new Adw.ActionRow({title: titles[tab], activatable_widget: toggle});
-            [up, down, toggle].forEach(widget => row.add_suffix(widget));
-            return row;
+            const controls = [up, down, toggle];
+            controls.forEach(widget => row.add_suffix(widget));
+            return {tab, row, controls};
         });
-        rows.forEach(row => group.add(row));
+        rows.forEach(({row}) => group.add(row));
+
+        // The keyboard focus stays with the tab, on the same control if it can.
+        if (focused) {
+            const {row, controls} = rows.find(({tab}) => tab === focused.tab);
+            const same = focused.controls.indexOf(focus);
+            const control = controls[same]?.sensitive
+                ? controls[same] : controls.find(({sensitive}) => sensitive);
+            (same < 0 ? row : control).grab_focus();
+        }
     };
     settings.connect('changed::tabs', refresh);
     refresh();
@@ -194,7 +228,14 @@ function appearancePage(settings) {
         enumRow(settings, 'popup-density', _('Row Spacing'), [_('Comfortable'), _('Compact')]),
         switchRow(settings, 'show-key-hints', _('Keyboard Hints'),
             _('Show the available keys at the bottom of the popup')),
+        switchRow(settings, 'show-preview', _('Preview'),
+            _('Show the selected item beside the popup')),
     ].forEach(row => popup.add(row));
+    const shell = new Gio.Settings({schema_id: 'org.gnome.shell'});
+    if (shell.get_strv('enabled-extensions').includes(BLUR_MY_SHELL)) {
+        popup.add(switchRow(settings, 'popup-blur', _('Blur'),
+            _('Uses the effect chosen for menus in Blur my Shell')));
+    }
     page.add(popup);
 
     const resetGroup = new Adw.PreferencesGroup();
@@ -215,17 +256,28 @@ function quillPage(window, service) {
             title: _('Satchel is not running. Turn the extension on to manage Quill entries.'),
         }),
     });
+    let quills = [];
+    const edit = quill => editQuill(window, service, quill,
+        name => quillsNamed(quills, name).find(([id]) => id !== quill[0]));
     const group = new Adw.PreferencesGroup({
         title: _('Quill Entries'),
         description: _('Saved text that you find by its name and paste'),
-        header_suffix: iconButton('list-add-symbolic', _('Add Entry'),
-            () => editQuill(window, service, ['', '', ''])),
+        header_suffix: iconButton('list-add-symbolic', _('Add Entry'), () => edit(['', '', ''])),
     });
     const search = new Gtk.SearchEntry({placeholder_text: _('Search entries')});
     const searchGroup = new Adw.PreferencesGroup();
     searchGroup.add(search);
+    const exportRow = new Adw.ButtonRow({title: _('Export Entries…')});
+    const importRow = new Adw.ButtonRow({title: _('Import Entries…')});
+    const backup = new Adw.PreferencesGroup({
+        title: _('Backup'),
+        description: _('The file is not encrypted. Pictures are not included.'),
+    });
+    backup.add(exportRow);
+    backup.add(importRow);
     page.add(searchGroup);
     page.add(group);
+    page.add(backup);
 
     let rows = [];
     const filter = () => {
@@ -237,33 +289,140 @@ function quillPage(window, service) {
     search.connect('search-changed', filter);
 
     const refresh = async () => {
-        let quills = [];
         let running = true;
         try {
             [quills] = await service.ListQuillsAsync();
         } catch {
             // The Shell only answers here while the extension is on.
+            quills = [];
             running = false;
         }
         page.banner.revealed = !running;
         group.sensitive = running;
+        backup.sensitive = running;
         searchGroup.visible = quills.length > 0;
 
         rows.forEach(({row}) => group.remove(row));
         rows = quills.map(quill => ({
-            row: quillRow(window, service, quill),
+            row: quillRow(window, service, quill, edit),
             content: `${quill[1]}\n${quill[2]}`.toLowerCase(),
         }));
         rows.forEach(({row}) => group.add(row));
         filter();
     };
+    exportRow.connect('activated', () => transfer(window, exportFile(window, service)));
+    let importing = false;
+    importRow.connect('activated', async () => {
+        // Not once for every entry.
+        importing = true;
+        await transfer(window, importFile(window, service));
+        importing = false;
+        refresh();
+    });
+
     // The service also emits this when the extension is turned on.
-    service.connectSignal('Changed', refresh);
+    service.connectSignal('Changed', () => importing || refresh());
     page.connect('map', refresh);
     return page;
 }
 
-function quillRow(window, service, quill) {
+// Waits for an export or import, and shows its result or what went wrong.
+async function transfer(window, promise) {
+    try {
+        showToast(window, await promise);
+    } catch (e) {
+        if (e instanceof GLib.Error && Gio.DBusError.is_remote_error(e))
+            showRequestError(window, e);
+        else if (!e.matches?.(Gtk.DialogError, Gtk.DialogError.DISMISSED))
+            showToast(window, e.message);
+    }
+}
+
+function backupDialog(title) {
+    const filter = new Gtk.FileFilter({name: _('JSON files')});
+    filter.add_suffix('json');
+    return new Gtk.FileDialog({
+        title,
+        default_filter: filter,
+        initial_name: 'satchel-quill.json',
+    });
+}
+
+async function exportFile(window, service) {
+    const [quills] = await service.ListQuillsAsync();
+    const entries = quills.map(([, tag, text]) => ({tag, text})).filter(({text}) => text);
+    const bytes = exportQuills(entries);
+
+    const file = await backupDialog(_('Export Quill Entries')).save(window, null);
+    await file.replace_contents_bytes_async(new GLib.Bytes(bytes), null, false,
+        Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+    return ngettext('%d entry exported', '%d entries exported', entries.length)
+        .format(entries.length);
+}
+
+async function importFile(window, service) {
+    const file = await backupDialog(_('Import Quill Entries')).open(window, null);
+    const info = await file.query_info_async('standard::size', Gio.FileQueryInfoFlags.NONE,
+        GLib.PRIORITY_DEFAULT, null);
+    if (info.get_size() > MAX_BACKUP_SIZE)
+        throw new Error(_('The backup is too large'));
+    const [contents] = await file.load_contents_async(null);
+    const entries = parseQuills(contents);
+
+    // Nothing changes before the whole file is read and the user has answered.
+    const [quills] = await service.ListQuillsAsync();
+    const added = [];
+    const replaced = [];
+    for (const {tag, text} of entries) {
+        const sameName = quillsNamed(quills, tag);
+        if (sameName.length === 0)
+            added.push({tag, text});
+        else if (!sameName.some(quill => quill[2] === text))
+            replaced.push({tag, text, old: sameName[0]});
+    }
+    const answer = replaced.length > 0 ? await askToReplace(window, replaced) : 'keep';
+    if (answer === 'cancel')
+        return _('Nothing was imported');
+    if (answer === 'keep')
+        replaced.length = 0;
+
+    for (const {tag, text} of added)
+        await service.AddQuillAsync(tag, text);
+    for (const {tag, text, old: [id, , oldText]} of replaced) {
+        if (oldText) {
+            await service.UpdateQuillAsync(id, tag, text);
+        } else {
+            // A picture can't be turned into text.
+            await service.RemoveQuillAsync(id);
+            await service.AddQuillAsync(tag, text);
+        }
+    }
+    const count = added.length + replaced.length;
+    return ngettext('%d entry imported', '%d entries imported', count).format(count);
+}
+
+function askToReplace(window, entries) {
+    const names = entries.slice(0, 10).map(({tag}) => tag);
+    if (entries.length > names.length)
+        names.push('…');
+    const dialog = new Adw.AlertDialog({
+        heading: _('Replace Existing Entries?'),
+        // Translators: followed by a list of names
+        body: `${_('These names already have another text:')}\n${names.join('\n')}`,
+        close_response: 'cancel',
+    });
+    dialog.add_response('cancel', _('Cancel'));
+    dialog.add_response('keep', _('Keep Mine'));
+    dialog.add_response('replace', _('Replace'));
+    dialog.set_response_appearance('replace', Adw.ResponseAppearance.DESTRUCTIVE);
+    return dialog.choose(window, null);
+}
+
+function quillsNamed(quills, name) {
+    return quills.filter(([, tag]) => foldName(tag) === foldName(name));
+}
+
+function quillRow(window, service, quill, onEdit) {
     const [id, tag, text] = quill;
     const summary = text ? text.trim().split('\n', 1)[0].slice(0, 200) : _('Picture');
     const row = new Adw.ActionRow({
@@ -273,7 +432,7 @@ function quillRow(window, service, quill) {
         subtitle_lines: 1,
         activatable: true,
     });
-    row.connect('activated', () => editQuill(window, service, quill));
+    row.connect('activated', () => onEdit(quill));
     row.add_suffix(iconButton('user-trash-symbolic', _('Delete'), () => confirm(window,
         _('Delete This Entry?'), tag, _('Delete'),
         () => request(window, service.RemoveQuillAsync(id)))));
@@ -281,7 +440,8 @@ function quillRow(window, service, quill) {
 }
 
 // An empty id adds a new entry. Pictures have an id but no text to edit.
-function editQuill(window, service, [id, tag, text]) {
+// findOther returns another entry that has a name already, if there is one.
+function editQuill(window, service, [id, tag, text], findOther) {
     const isPicture = id !== '' && text === '';
 
     const name = new Adw.EntryRow({title: _('Name'), text: tag});
@@ -322,12 +482,17 @@ function editQuill(window, service, [id, tag, text]) {
     const dialog = new Adw.Dialog({
         title: id ? _('Edit Entry') : _('New Entry'),
         content_width: 460,
+        // Leaves room for the warning about the name.
+        content_height: isPicture ? 220 : 450,
         child: toolbarView,
         focus_widget: name,
         default_widget: save,
     });
 
+    // A name may stay as it is, even if an older version let two entries have it.
+    const nameOwner = () => name.text.trim() === tag ? undefined : findOther(name.text);
     const validate = () => {
+        nameGroup.description = nameOwner() ? _('Another entry has this name') : '';
         save.sensitive = name.text.trim() !== '' &&
             (isPicture || view.buffer.text.trim() !== '');
     };
@@ -335,15 +500,30 @@ function editQuill(window, service, [id, tag, text]) {
     view.buffer.connect('changed', validate);
     validate();
 
-    cancel.connect('clicked', () => dialog.close());
-    save.connect('clicked', async () => {
-        const newText = view.buffer.text;
-        const saved = await request(window, id
-            ? service.UpdateQuillAsync(id, name.text, newText)
-            : service.AddQuillAsync(name.text, newText));
+    const store = async replaced => {
+        // A new entry takes over the place of the old one, unless that is a picture.
+        if (replaced && (id || !replaced[2]))
+            await service.RemoveQuillAsync(replaced[0]);
+        if (id)
+            await service.UpdateQuillAsync(id, name.text, view.buffer.text);
+        else
+            await service.AddQuillAsync(name.text, view.buffer.text);
+    };
+    const saveAndClose = async replaced => {
         // Keep what was typed when it could not be saved.
-        if (saved)
+        if (await request(window, store(replaced)))
             dialog.close();
+    };
+    cancel.connect('clicked', () => dialog.close());
+    save.connect('clicked', () => {
+        const owner = nameOwner();
+        if (owner) {
+            confirm(window, _('Replace the Other Entry?'),
+                _('The other entry named “%s” will be lost.').format(owner[1]),
+                _('Replace'), () => saveAndClose(owner));
+        } else {
+            saveAndClose(null);
+        }
     });
     dialog.present(window);
 }
@@ -402,17 +582,37 @@ function shortcutsPage(window, settings) {
 }
 
 function captureShortcut(window, settings, key, titles) {
+    const freeKeys = new Gtk.Button({
+        label: _('Take the Keys from IBus'),
+        halign: Gtk.Align.CENTER,
+        css_classes: ['pill', 'suggested-action'],
+        visible: false,
+    });
     const status = new Adw.StatusPage({
         icon_name: 'preferences-desktop-keyboard-shortcuts-symbolic',
         title: _('Press the New Shortcut'),
         description: _('Esc cancels, Backspace removes the shortcut'),
+        child: freeKeys,
+        css_classes: ['compact'],
     });
     const toolbarView = new Adw.ToolbarView({content: status});
     toolbarView.add_top_bar(new Adw.HeaderBar());
     const dialog = new Adw.Dialog({
         title: titles[key],
         content_width: 420,
+        // Leaves room for the button, since a dialog does not grow with its content.
+        content_height: 360,
         child: toolbarView,
+    });
+
+    let pressed = null;
+    const save = () => {
+        settings.set_strv(key, [Gtk.accelerator_name(...pressed)]);
+        dialog.close();
+    };
+    freeKeys.connect('clicked', () => {
+        freeIbusKeys(...pressed);
+        save();
     });
 
     const keys = new Gtk.EventControllerKey({
@@ -437,18 +637,23 @@ function captureShortcut(window, settings, key, titles) {
         const hasModifier = (modifiers & ~Gdk.ModifierType.SHIFT_MASK) !== 0;
         // Also ignores modifier keys pressed on their own.
         if (!found || !Gtk.accelerator_valid(plainKey, modifiers) ||
-            !(hasModifier || isFunctionKey))
-            return Gdk.EVENT_STOP;
+            !(hasModifier || isFunctionKey)) {
+            // The button has to work from the keyboard.
+            return freeKeys.visible ? Gdk.EVENT_PROPAGATE : Gdk.EVENT_STOP;
+        }
 
-        const user = shortcutUser(settings, key, titles, plainKey, modifiers);
-        if (user) {
+        pressed = [plainKey, modifiers];
+        const user = shortcutUser(settings, key, titles, ...pressed);
+        freeKeys.visible = !user &&
+            ibusHotkeys().some(hotkey => isSameShortcut(hotkey, ...pressed));
+        if (user || freeKeys.visible) {
             // Translators: a shortcut such as "Super+V", then what it does.
             status.description = GLib.markup_escape_text(_('%s is already taken: %s').format(
-                Gtk.accelerator_get_label(plainKey, modifiers), user), -1);
+                Gtk.accelerator_get_label(...pressed), user ?? _('Emoji picker of IBus')), -1);
+            freeKeys.grab_focus();
             return Gdk.EVENT_STOP;
         }
-        settings.set_strv(key, [Gtk.accelerator_name(plainKey, modifiers)]);
-        dialog.close();
+        save();
         return Gdk.EVENT_STOP;
     });
     dialog.add_controller(keys);
@@ -460,12 +665,29 @@ function captureShortcut(window, settings, key, titles) {
     dialog.present(window);
 }
 
-// What an accelerator already does, or null when it is free.
+function isSameShortcut(accelerator, keyval, modifiers) {
+    const [, otherKey, otherModifiers] = Gtk.accelerator_parse(accelerator);
+    return otherKey === keyval && otherModifiers === modifiers;
+}
+
+// Null when IBus, or its emoji picker, is not installed.
+function ibusSettings() {
+    const schema = Gio.SettingsSchemaSource.get_default().lookup(IBUS_EMOJI_SCHEMA, true);
+    return schema?.has_key(IBUS_EMOJI_KEY) ? new Gio.Settings({settings_schema: schema}) : null;
+}
+
+function ibusHotkeys() {
+    return ibusSettings()?.get_strv(IBUS_EMOJI_KEY) ?? [];
+}
+
+function freeIbusKeys(keyval, modifiers) {
+    ibusSettings().set_strv(IBUS_EMOJI_KEY,
+        ibusHotkeys().filter(hotkey => !isSameShortcut(hotkey, keyval, modifiers)));
+}
+
+// What an accelerator already does, or null when it is free. IBus is not included.
 function shortcutUser(settings, ownKey, titles, keyval, modifiers) {
-    const isSame = accelerator => {
-        const [, otherKey, otherModifiers] = Gtk.accelerator_parse(accelerator);
-        return otherKey === keyval && otherModifiers === modifiers;
-    };
+    const isSame = accelerator => isSameShortcut(accelerator, keyval, modifiers);
 
     const own = Object.keys(titles).find(
         key => key !== ownKey && settings.get_strv(key).some(isSame));
@@ -496,11 +718,17 @@ function clipboardPage(window, settings, service) {
         icon_name: 'edit-paste-symbolic',
     });
 
+    const pasting = new Adw.PreferencesGroup({title: _('Pasting')});
+    pasting.add(switchRow(settings, 'paste-directly', _('Paste Directly'),
+        _('When off, a chosen item is only copied')));
+    page.add(pasting);
+
     const history = new Adw.PreferencesGroup({title: _('History')});
     const clear = new Adw.ButtonRow({title: _('Clear History…')});
     clear.add_css_class('destructive-action');
     clear.connect('activated', () => confirm(window, _('Clear the History?'),
-        _('Pinned items and Quill entries are kept. This cannot be undone.'), _('Clear'),
+        _('Pinned items, notes and Quill entries are kept. ' +
+            'You can undo this in the popup for 5 minutes.'), _('Clear'),
         () => request(window, service.ClearHistoryAsync())));
     [
         switchRow(settings, 'private-mode', _('Private Mode'), _('Stop recording what you copy')),
@@ -508,10 +736,30 @@ function clipboardPage(window, settings, service) {
             _('Pinned items are always kept'), 10),
         spinRow(settings, 'max-clip-size', _('Largest Item'),
             _('In MiB. Larger copies are not recorded.'), 1),
+        autoClearRow(settings),
         clear,
     ].forEach(row => history.add(row));
     page.add(history);
     return page;
+}
+
+// A list, because stepping through numbers would pass by "1 day", which deletes
+// most of the history at once.
+function autoClearRow(settings) {
+    const days = [0, 1, 7, 30, 90, 365];
+    const current = settings.get_int('auto-clear-days');
+    if (!days.includes(current))
+        days.push(current);
+    const row = new Adw.ComboRow({
+        title: _('Delete Unused Items'),
+        subtitle: _('Pinned items are always kept'),
+        model: Gtk.StringList.new(days.map(count => count === 0
+            ? _('Never') : ngettext('After %d day', 'After %d days', count).format(count))),
+        selected: days.indexOf(current),
+    });
+    row.connect('notify::selected',
+        () => settings.set_int('auto-clear-days', days[row.selected]));
+    return row;
 }
 
 // Shelf and screen text

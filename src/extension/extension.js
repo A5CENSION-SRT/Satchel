@@ -21,22 +21,25 @@ import {Service} from './service.js';
 import {Indicator} from './ui/indicator.js';
 import {Popup} from './ui/popup.js';
 
-const RECENT_EMOJI = 32;
-
 export default class SatchelExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
         this._stack = new PasteStack();
         this._emoji = new EmojiIndex();
-        this._emoji.recent = this._settings.get_strv('recent-emoji');
+        this._emoji.usage = this._settings.get_value('emoji-usage').recursiveUnpack();
 
         this._store = new Store({
             dir: GLib.build_filenamev([GLib.get_user_data_dir(), 'satchel']),
             historyLimit: this._settings.get_int('history-limit'),
         });
-        this._settings.connectObject('changed::history-limit', () => {
-            this._store.setHistoryLimit(this._settings.get_int('history-limit'));
-        }, this);
+        this._store.setAutoClearDays(this._settings.get_int('auto-clear-days'));
+        this._settings.connectObject(
+            'changed::history-limit', () => {
+                this._store.setHistoryLimit(this._settings.get_int('history-limit'));
+            },
+            'changed::auto-clear-days', () => {
+                this._store.setAutoClearDays(this._settings.get_int('auto-clear-days'));
+            }, this);
 
         this._service = new Service({store: this._store});
         this._paster = null;
@@ -53,7 +56,10 @@ export default class SatchelExtension extends Extension {
             store: this._store,
             emojiIndex: this._emoji,
             settings: this._settings,
-            onPaste: request => this._run(this._paste(request)),
+            onPaste: request => this._run(this._paste({
+                ...request,
+                copyOnly: request.copyOnly || !this._settings.get_boolean('paste-directly'),
+            })),
             onAction: (id, clip) => this._run(this._applyAction(id, clip)),
             onStack: clip => this._stack.push(clip.id),
             openPrefs: () => this.openPreferences(),
@@ -70,8 +76,14 @@ export default class SatchelExtension extends Extension {
 
         this._bind('open-clipboard', () => this._togglePopup('clipboard'));
         this._bind('open-picker', () => this._togglePopup('quill'));
-        this._bind('copy-screen-text', () => this._run(this._copyScreenText()));
-        this._bind('paste-next', () => this._run(this._pasteNext()));
+        this._bind('copy-screen-text', () => {
+            this._popup.close();
+            this._run(this._copyScreenText());
+        });
+        this._bind('paste-next', () => {
+            this._popup.close();
+            this._run(this._pasteNext());
+        });
         this._bind('toggle-shelf', () => this._shelf.toggle());
 
         this._run(this._start());
@@ -150,13 +162,31 @@ export default class SatchelExtension extends Extension {
 
     async _paste({clip, emoji, plain, copyOnly}) {
         if (emoji) {
-            this._rememberEmoji(emoji.c);
-            await this._paster?.paste({text: emoji.c, plain: true, clipboardOnly: copyOnly});
+            this._emoji.use(emoji.c);
+            this._settings.set_value('emoji-usage',
+                new GLib.Variant('a{sd}', this._emoji.usage));
+            await this._deliver({text: emoji.c}, copyOnly);
             return;
         }
+
         const formats = plain ? [] : await this._store.readFormats(clip.id);
+        if (formats.length === 0 && !clip.text)
+            throw new Error(_('The stored image is missing'));
         this._store?.touch(clip.id);
-        await this._paster?.paste({text: clip.text, formats, plain, clipboardOnly: copyOnly});
+        await this._deliver({text: clip.text, formats, plain}, copyOnly);
+    }
+
+    // Pastes into the focused app, or only copies when asked to or when there is
+    // nothing to paste into.
+    async _deliver(content, copyOnly = false) {
+        const pasted = await this._paster?.paste({...content, clipboardOnly: copyOnly});
+        if (pasted === false)
+            this._confirm(_('Copied'));
+    }
+
+    _confirm(message) {
+        Main.osdWindowManager.showOne(global.display.get_current_monitor(),
+            new Gio.ThemedIcon({name: 'edit-copy-symbolic'}), message);
     }
 
     async _pasteNext() {
@@ -175,7 +205,7 @@ export default class SatchelExtension extends Extension {
         if (result?.uri)
             Gio.AppInfo.launch_default_for_uri(result.uri, global.create_app_launch_context(0, -1));
         else if (result)
-            await this._paster?.paste({text: result.text, plain: true});
+            await this._deliver({text: result.text}, result.copyOnly);
     }
 
     async _copyScreenText() {
@@ -187,13 +217,6 @@ export default class SatchelExtension extends Extension {
             return;
         }
         await this._store.add({text, formats: []});
-        await this._paster?.paste({text, plain: true, clipboardOnly: true});
-        Main.notify(_('Satchel'), _('Text copied'));
-    }
-
-    _rememberEmoji(char) {
-        const recent = [char, ...this._emoji.recent.filter(c => c !== char)].slice(0, RECENT_EMOJI);
-        this._emoji.recent = recent;
-        this._settings.set_strv('recent-emoji', recent);
+        await this._deliver({text}, true);
     }
 }

@@ -87,8 +87,8 @@ export function run() {
         await input.type('sad');
         await press(Clutter.KEY_Return);
         await sleep(300);
-        check(satchel._emoji.recent.length === 1, 'the emoji is remembered as recent');
-        report('emoji for "sad"', satchel._emoji.recent);
+        check(Object.keys(satchel._emoji.usage).length === 1, 'the use of the emoji is counted');
+        report('emoji for "sad"', satchel._emoji.usage);
 
         // Enter must not overtake the letters before it, however fast they come.
         satchel._store.addQuill('zebra', 'stripes');

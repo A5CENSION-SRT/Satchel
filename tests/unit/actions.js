@@ -24,6 +24,24 @@ await run({
         equal(applyAction('unknown', text('a')), null, 'unknown action');
     },
 
+    'writes to an email address'() {
+        const address = value => ({kind: 'email', text: value});
+        const uri = 'mailto:me@example.org';
+        equal(applyAction('write-email', address(' me@example.org')), {uri}, 'address');
+        equal(applyAction('write-email', address('MAILTO:me@example.org')), {uri}, 'link');
+        equal(applyAction('write-email', text('me@example.org')), null, 'text');
+    },
+
+    'calls and copies a phone number'() {
+        const phone = value => ({kind: 'phone', text: value});
+        equal(applyAction('call-number', phone('+91 98765 43210')),
+            {uri: 'tel:+919876543210'}, 'call');
+        equal(applyAction('copy-number', phone('(555) 123-4567')),
+            {text: '5551234567', copyOnly: true}, 'copy');
+        equal(ids(phone('9876543210')), ['call-number'], 'nothing to remove');
+        equal(applyAction('call-number', text('9876543210')), null, 'text');
+    },
+
     'formats JSON without changing long numbers'() {
         equal(applyAction('format-json', text('{"id":12345678901234567890,"n":1.0}')),
             {text: '{\n  "id": 12345678901234567890,\n  "n": 1.0\n}'}, 'numbers');
