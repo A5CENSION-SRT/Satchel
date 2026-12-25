@@ -157,7 +157,7 @@ Checked in the real Shell with real key presses and pointer events, not by calli
 - [x] Pins, tags, order and images survive a restart
 - [x] Undo restores everything within 5 minutes; after that the clip and its files are gone from disk
 - [x] Filters, quick notes and auto-clear, including that auto-clear keeps pinned clips, notes and Quill entries
-- [ ] QR codes scan with a phone. They were compared with what GNOME's library makes, module by module
+- [x] QR codes scan with a phone, and match what GNOME's library makes, module by module
 - [x] Quill export and import give back the same entries; a damaged file changes nothing
 - [x] Private mode and secret clips record nothing
 - [x] Shelf: drag in, drag out, keyboard use, restart, missing files
