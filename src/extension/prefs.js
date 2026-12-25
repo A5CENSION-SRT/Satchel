@@ -23,7 +23,7 @@ Gio._promisify(Gtk.FileDialog.prototype, 'save', 'save_finish');
 
 const ServiceProxy = Gio.DBusProxy.makeProxyWrapper(SERVICE_XML);
 
-const TABS = ['clipboard', 'quill', 'emoji'];
+const TABS = ['clipboard', 'emoji', 'quill'];
 
 const APPEARANCE_KEYS = [
     'popup-width', 'popup-height', 'popup-position', 'popup-style', 'popup-density',
@@ -730,6 +730,8 @@ function shelfPage(settings) {
     const shelf = new Adw.PreferencesGroup({title: _('Shelf')});
     shelf.add(switchRow(settings, 'shelf-on-drag', _('Show When Dragging'),
         _('Open the shelf when you drag something to the top bar')));
+    shelf.add(switchRow(settings, 'shelf-on-hover', _('Show Near the Clock'),
+        _('Open a shelf that has items when the pointer comes near the clock')));
     page.add(shelf);
 
     const screenText = new Adw.PreferencesGroup({

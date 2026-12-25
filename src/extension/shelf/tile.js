@@ -21,7 +21,7 @@ const ATTRIBUTES = 'standard::display-name,standard::icon,standard::content-type
 // One file, folder or link on the shelf.
 export const Tile = GObject.registerClass(
 class SatchelShelfTile extends Gtk.FlowBoxChild {
-    constructor({uri, _, onRemove}) {
+    constructor({uri, _, onClick, onOpen, onRemove}) {
         super({css_classes: ['tile'], width_request: WIDTH});
         this.uri = uri;
         this.missing = false;
@@ -72,6 +72,25 @@ class SatchelShelfTile extends Gtk.FlowBoxChild {
 
         this.child = new Gtk.Overlay({child: box});
         this.child.add_overlay(removeButton);
+        this.child.add_overlay(new Gtk.Image({
+            icon_name: 'object-select-symbolic',
+            halign: Gtk.Align.START,
+            valign: Gtk.Align.START,
+            can_target: false,
+            css_classes: ['check'],
+        }));
+
+        // Each click adds or takes away one item, without a key to hold: the keys
+        // go to the app behind the shelf. A second click opens the item instead.
+        const click = new Gtk.GestureClick();
+        click.connect('released', (_click, presses) => {
+            // Otherwise the grid would then select this one only.
+            click.set_state(Gtk.EventSequenceState.CLAIMED);
+            onClick();
+            if (presses === 2)
+                onOpen();
+        });
+        this.add_controller(click);
     }
 
     // Reads the name, icon and preview again; the file may have changed or gone.

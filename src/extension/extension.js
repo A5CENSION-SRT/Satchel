@@ -8,6 +8,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {applyAction} from './lib/actions.js';
 import {EmojiIndex} from './lib/emoji.js';
+import {linesToUris, urisToLines} from './lib/parts.js';
 import {PasteStack} from './lib/pasteStack.js';
 import {Store} from './lib/store.js';
 import {Caret} from './platform/caret.js';
@@ -19,6 +20,13 @@ import {Shortcuts} from './platform/shortcuts.js';
 import {Service} from './service.js';
 import {Indicator} from './ui/indicator.js';
 import {Popup} from './ui/popup.js';
+
+// Files for an app, from a text with one path per line.
+function filesContent(text) {
+    const uris = linesToUris(text).map(uri => `${uri}\r\n`).join('');
+    const bytes = new GLib.Bytes(new TextEncoder().encode(uris));
+    return {text, formats: [{mime: 'text/uri-list', bytes}]};
+}
 
 export default class SatchelExtension extends Extension {
     enable() {
@@ -51,6 +59,7 @@ export default class SatchelExtension extends Extension {
         this._shelf = new ShelfController({
             extensionPath: this.path,
             settings: this._settings,
+            onPaste: (uris, copyOnly) => this._run(this._pasteUris(uris, copyOnly)),
         });
         this._popup = new Popup({
             store: this._store,
@@ -60,6 +69,8 @@ export default class SatchelExtension extends Extension {
                 ...request,
                 copyOnly: this._isCopyOnly(request.copyOnly),
             })),
+            onPasteParts: (parts, clips, copyOnly) =>
+                this._run(this._pasteParts(parts, clips, copyOnly)),
             onAction: (id, clip) => this._run(this._applyAction(id, clip)),
             onStack: clip => this._stack.push(clip.id),
             openPrefs: () => this.openPreferences(),
@@ -149,7 +160,7 @@ export default class SatchelExtension extends Extension {
 
     // Failures of background work are reported once here.
     _run(promise) {
-        promise.catch(e => {
+        return promise.catch(e => {
             if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED) || !this._settings)
                 return;
             console.error(`Satchel: ${e.message}`);
@@ -180,17 +191,36 @@ export default class SatchelExtension extends Extension {
         await this._deliver({text: clip.text, formats, plain}, copyOnly);
     }
 
+    // Several clips, as joinClips() returns them.
+    async _pasteParts(parts, clips, copyOnly) {
+        // Backwards, so that they are in the same order at the top of the history.
+        clips.toReversed().forEach(({id}) => this._store.touch(id));
+        for (const {kind, text, clip} of parts) {
+            const formats = kind === 'image' ? await this._store.readFormats(clip.id) : [];
+            if (!await this._deliver(kind === 'files' ? filesContent(text) : {text, formats}, copyOnly))
+                return;
+        }
+    }
+
+    // From the shelf. Links alone are pasted as text.
+    async _pasteUris(uris, copyOnly) {
+        const text = urisToLines(uris);
+        const isFiles = uris.some(uri => !/^https?:/i.test(uri));
+        await this._deliver(isFiles ? filesContent(text) : {text}, this._isCopyOnly(copyOnly));
+    }
+
     // Whether a chosen item is only copied, because of the key or the setting.
     _isCopyOnly(asked) {
         return asked || !this._settings.get_boolean('paste-directly');
     }
 
     // Pastes into the focused app, or only copies when asked to or when there is
-    // nothing to paste into.
+    // nothing to paste into. Returns whether it was pasted.
     async _deliver(content, copyOnly = false) {
         const pasted = await this._paster?.paste({...content, clipboardOnly: copyOnly});
         if (pasted === false)
             this._confirm(_('Copied'));
+        return pasted;
     }
 
     _confirm(message) {

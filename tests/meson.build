@@ -1,6 +1,6 @@
 gjs = find_program('gjs')
 
-foreach name : ['actions', 'backup', 'pasteStack', 'phone', 'search', 'store']
+foreach name : ['actions', 'backup', 'parts', 'pasteStack', 'phone', 'search', 'store']
   test(name, gjs, args: ['-m', files('unit' / name + '.js')], suite: 'unit')
 endforeach
 

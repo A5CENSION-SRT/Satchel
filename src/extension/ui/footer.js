@@ -11,7 +11,7 @@ import {createDimLabel} from './labels.js';
 
 // The line below the list: what just happened or can be done, and buttons.
 export class Footer {
-    constructor({onBack, onUndo, onSave, onActions, onPreview, onSettings}) {
+    constructor({onBack, onUndo, onSave, onPaste, onActions, onPreview, onSettings}) {
         this.actor = new St.BoxLayout({style_class: 'satchel-footer'});
         this._status = createDimLabel('', 'satchel-small');
         this._status.set({x_expand: true, y_align: Clutter.ActorAlign.CENTER});
@@ -20,6 +20,7 @@ export class Footer {
         this._back = this._addButton({label: _('Back')}, onBack);
         this._undo = this._addButton({}, onUndo);
         this._save = this._addButton({label: _('Save')}, onSave);
+        this._paste = this._addButton({label: _('Paste')}, onPaste);
         this._actions = this._addButton({}, onActions);
         this._preview = this._addButton({
             style_class: 'satchel-button satchel-icon-button',
@@ -41,10 +42,11 @@ export class Footer {
             button.child.ellipsize = Pango.EllipsizeMode.NONE;
     }
 
-    sync({mode, hasActions, canUndo, hasPreview, status}) {
+    sync({mode, hasActions, hasMarks, canUndo, hasPreview, status}) {
         const searching = mode === 'search';
         this._back.visible = !searching;
-        this._undo.visible = searching && canUndo;
+        this._undo.visible = searching && canUndo && !hasMarks;
+        this._paste.visible = searching && hasMarks;
         this._save.visible = mode === 'form' || mode === 'tag';
         this._actions.visible = searching && hasActions;
         this._preview.visible = searching;

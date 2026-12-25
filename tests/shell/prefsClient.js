@@ -134,7 +134,7 @@ async function testTabs() {
 
     button('Clipboard', 'Move Down').grab_focus();
     button('Clipboard', 'Move Down').emit('clicked');
-    equal(settings.get_strv('tabs'), ['quill', 'clipboard', 'emoji'], 'a tab moves down');
+    equal(settings.get_strv('tabs'), ['emoji', 'clipboard', 'quill'], 'a tab moves down');
     equal(hasFocus('Clipboard', button('Clipboard', 'Move Down')), true,
         'the focus stays on the button');
     button('Clipboard', 'Move Down').emit('clicked');

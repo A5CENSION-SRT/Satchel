@@ -10,6 +10,7 @@
 //   stdout: {event: 'count', count}, also sent once when the helper is ready
 //           {event: 'hover' | 'drag' | 'receive', active}
 //           {event: 'clipboard', active}, whether it holds items from here
+//           {event: 'paste', uris}, into the app that was used before
 //           {event: 'close'}
 
 import Adw from 'gi://Adw?version=1';
@@ -44,6 +45,14 @@ function setCssClass(widget, name, active) {
         widget.add_css_class(name);
     else
         widget.remove_css_class(name);
+}
+
+function countItems(count) {
+    return GLib.dngettext(domain, '%d item', '%d items', count).replace('%d', count);
+}
+
+function existingUris(tiles) {
+    return tiles.filter(tile => !tile.missing).map(tile => tile.uri);
 }
 
 // These come before the widget's own keys. FlowBox, for one, keeps Escape.
@@ -140,19 +149,26 @@ class Shelf {
         });
     }
 
+    // All of it is about the selected items, or everything when none is selected.
     _createHeader() {
         this._countLabel = new Gtk.Label();
         const handle = new Gtk.Box({
             spacing: 4,
             css_classes: ['handle'],
-            tooltip_text: _('Drag to move everything out at once'),
+            tooltip_text: _('Drag to move these out together'),
         });
         handle.append(new Gtk.Image({icon_name: 'list-drag-handle-symbolic'}));
         handle.append(this._countLabel);
-        this._addDragSource(handle, () => [...this._tiles.values()]);
+        this._addDragSource(handle, () => this._selectedOrAll());
 
-        this._clearButton = new Gtk.Button({label: _('Clear'), css_classes: ['flat']});
-        this._clearButton.connect('clicked', () => this._items.remove(this._items.uris));
+        this._pasteButton = new Gtk.Button({
+            label: _('Paste'),
+            tooltip_text: _('Paste into the app behind the shelf (Ctrl+Enter)'),
+            css_classes: ['flat'],
+        });
+        this._pasteButton.connect('clicked', () => this._paste(this._selectedOrAll()));
+        this._clearButton = new Gtk.Button({css_classes: ['flat']});
+        this._clearButton.connect('clicked', () => this._remove(this._selectedOrAll()));
         const closeButton = new Gtk.Button({
             icon_name: 'window-close-symbolic',
             tooltip_text: _('Close'),
@@ -161,6 +177,7 @@ class Shelf {
         closeButton.connect('clicked', () => send('close'));
 
         const buttons = new Gtk.Box({spacing: 4});
+        buttons.append(this._pasteButton);
         buttons.append(this._clearButton);
         buttons.append(closeButton);
         return new Gtk.CenterBox({start_widget: handle, end_widget: buttons});
@@ -176,7 +193,7 @@ class Shelf {
             halign: Gtk.Align.CENTER,
             valign: Gtk.Align.START,
         });
-        this._grid.connect('child-activated', (_grid, tile) => this._open(this._chosen(tile)));
+        this._grid.connect('selected-children-changed', () => this._syncHeader());
 
         // By default these keys also change the selection, which would undo one
         // made with Space. Shift with the arrows still extends it.
@@ -187,9 +204,10 @@ class Shelf {
             'Right': move(Gtk.MovementStep.VISUAL_POSITIONS, 1),
             'Up': move(Gtk.MovementStep.DISPLAY_LINES, -1),
             'Down': move(Gtk.MovementStep.DISPLAY_LINES, 1),
-            'Tab': () => this._clearButton.grab_focus(),
+            'Tab': () => this._pasteButton.grab_focus(),
             'space': () => this._toggleSelected(),
             'Return|KP_Enter': () => this._open(chosen()),
+            '<Control>Return|<Control>KP_Enter': () => this._paste(chosen()),
             'Delete': () => this._remove(chosen()),
             '<Control>c': () => this._copy(chosen()),
         });
@@ -243,7 +261,13 @@ class Shelf {
         for (const uri of uris) {
             if (this._tiles.has(uri))
                 continue;
-            const tile = new Tile({uri, _, onRemove: () => this._remove([tile])});
+            const tile = new Tile({
+                uri,
+                _,
+                onClick: () => this._toggleSelected(tile),
+                onOpen: () => this._open([tile]),
+                onRemove: () => this._remove([tile]),
+            });
             this._addDragSource(tile, () => tile.is_selected() ? this._chosen(tile) : [tile]);
             this._tiles.set(uri, tile);
             this._grid.append(tile);
@@ -254,11 +278,18 @@ class Shelf {
         const columns = Math.min(Math.max(count, 1), COLUMNS);
         this._grid.max_children_per_line = columns;
         this._grid.min_children_per_line = columns;
-        this._countLabel.label = GLib.dngettext(domain, '%d item', '%d items', count)
-            .replace('%d', count);
+        this._syncHeader();
         this._itemsBox.visible = count > 0;
         setCssClass(this._content, 'filled', count > 0);
         send('count', {count});
+    }
+
+    _syncHeader() {
+        const selected = this._grid.get_selected_children().length;
+        this._countLabel.label = selected > 0
+            ? GLib.dngettext(domain, '%d selected', '%d selected', selected).replace('%d', selected)
+            : countItems(this._tiles.size);
+        this._clearButton.label = selected > 0 ? _('Remove') : _('Clear');
     }
 
     // grab_focus() would not move the cursor that the arrow keys start from.
@@ -271,8 +302,7 @@ class Shelf {
     }
 
     // FlowBox's own signal for this also opens the tile.
-    _toggleSelected() {
-        const tile = this._grid.get_focus_child();
+    _toggleSelected(tile = this._grid.get_focus_child()) {
         if (tile.is_selected())
             this._grid.unselect_child(tile);
         else
@@ -283,6 +313,11 @@ class Shelf {
     _chosen(tile) {
         const selected = this._grid.get_selected_children();
         return selected.length > 0 ? selected : [tile];
+    }
+
+    _selectedOrAll() {
+        const selected = this._grid.get_selected_children();
+        return selected.length > 0 ? selected : [...this._tiles.values()];
     }
 
     _open(tiles) {
@@ -308,11 +343,18 @@ class Shelf {
     }
 
     _copy(tiles) {
-        const uris = tiles.filter(tile => !tile.missing).map(tile => tile.uri);
+        const uris = existingUris(tiles);
         if (uris.length === 0)
             return;
         this._clipboard.set_content(createProvider(uris));
         this._notify(_('Copied'));
+    }
+
+    // Left to the Shell, as a window without the focus can't use the clipboard.
+    _paste(tiles) {
+        const uris = existingUris(tiles);
+        if (uris.length > 0)
+            send('paste', {uris});
     }
 
     // Takes what a drop or the clipboard holds.
@@ -337,15 +379,24 @@ class Shelf {
 
     // Only copying is offered, so that a drag never moves the original files.
     _addDragSource(widget, getTiles) {
+        let count = 0;
         const source = new Gtk.DragSource({actions: Gdk.DragAction.COPY});
         source.connect('prepare', (_source, x, y) => {
-            const uris = getTiles().filter(tile => !tile.missing).map(tile => tile.uri);
+            const uris = existingUris(getTiles());
             if (uris.length === 0)
                 return null;
+            count = uris.length;
             source.set_icon(new Gtk.WidgetPaintable({widget}).get_current_image(), x, y);
             return createProvider(uris);
         });
-        source.connect('drag-begin', () => send('drag', {active: true}));
+        source.connect('drag-begin', (_source, drag) => {
+            send('drag', {active: true});
+            if (count > 1) {
+                Gtk.DragIcon.get_for_drag(drag).child =
+                    new Gtk.Label({label: countItems(count), css_classes: ['drag-count']});
+                drag.set_hotspot(-12, -12);
+            }
+        });
         source.connect('drag-end', () => send('drag', {active: false}));
         widget.add_controller(source);
     }

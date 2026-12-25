@@ -191,8 +191,8 @@ export class Store {
         });
     }
 
-    remove(id) {
-        this._removeUndoably(this.clips.filter(clip => clip.id === id));
+    remove(...ids) {
+        this._removeUndoably(this.clips.filter(clip => ids.includes(clip.id)));
     }
 
     clearUnpinned() {

@@ -7,7 +7,7 @@ One popup for your clipboard, saved snippets and emoji, and a shelf for files yo
 - **Clipboard:** text, links, email addresses, phone numbers, colours, images and files. Search, pin, name and reorder them, and undo a deletion for five minutes.
 - **Quill:** text you type often, such as your address. Give it a name, type a few letters of it, press Enter.
 - **Emoji:** type `sad` and get 😭. The ones you use most move up.
-- **Shelf:** drag files to the top bar, go elsewhere, and drag them out again.
+- **Shelf:** drag files to the top bar, go elsewhere, and drag them out again, one or several at a time. With files on it, it opens when the pointer comes near the clock.
 - **Text from the screen:** draw a box around any text to copy it.
 - **More:** quick notes, QR codes, a paste stack for filling in forms, and small actions such as formatting JSON.
 
@@ -82,7 +82,9 @@ They can be changed in the settings. Ubuntu's own emoji picker also uses Super+.
 | Alt+1 to Alt+9 | Paste one of the first nine |
 | Shift+Enter | Paste copied files as their paths |
 | Ctrl+C | Only copy |
-| Tab, Shift+Tab | Next or previous tab |
+| Shift+Up, Shift+Down, Ctrl+S or Ctrl+click | Select several, to paste, copy or remove together |
+| Left, Right, Tab | Other tabs |
+| Enter on an emoji | Insert it and stay open for more; Esc when done, or Shift+Enter for the last one |
 | Ctrl+F | Filter, or type `image:`, `link:`, `note:` and so on |
 | Ctrl+N, Ctrl+E | New Quill entry, edit it |
 | Ctrl+T | Name a clip, which makes it a Quill entry |

@@ -6,6 +6,8 @@ import St from 'gi://St';
 
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+const TAB_GAP = 6;
+
 function setSelected(button, selected) {
     if (selected)
         button.add_style_pseudo_class('selected');
@@ -22,8 +24,8 @@ export class TabBar {
         this._names = {
             all: _('All'),
             clipboard: _('Clipboard'),
-            quill: _('Quill'),
             emoji: _('Emoji'),
+            quill: _('Quill'),
         };
         this._buttons = new Map();
         this._groupButtons = new Map();
@@ -63,6 +65,9 @@ export class TabBar {
     // With a single tab besides All, there is nothing to choose.
     sync({visible, scope, showGroups, group}) {
         this.tabs.visible = visible && this._buttons.size > 2;
+        // The styles set this only for St.BoxLayout, which can't make tabs equally wide.
+        this.tabs.layout_manager.spacing =
+            TAB_GAP * St.ThemeContext.get_for_stage(global.stage).scale_factor;
         for (const [name, button] of this._buttons)
             setSelected(button, name === scope);
 

@@ -22,7 +22,8 @@ export function run() {
         } = await createShelfScene();
 
         let onDrag = true;
-        const settings = {get_boolean: () => onDrag};
+        let onHover = true;
+        const settings = {get_boolean: key => key === 'shelf-on-drag' ? onDrag : onHover};
         // On the tray, but not on the icon in its middle.
         const besideHint = Main.layoutManager.primaryMonitor.width / 2 - 140;
         const drop = async number => {
@@ -44,7 +45,9 @@ export function run() {
                 frame.y === Main.layoutManager.getWorkAreaForMonitor(index).y;
         };
 
-        let shelf = new ShelfController({extensionPath, settings});
+        const pasted = [];
+        const onPaste = (uris, copyOnly) => pasted.push({uris, copyOnly});
+        let shelf = new ShelfController({extensionPath, settings, onPaste});
         await sleep(200);
         check(!shelf._helper && !badge().visible, 'no helper and no badge before first use');
 
@@ -143,6 +146,58 @@ export function run() {
         await sleep(1500);
         check(trayShown() && tray().meta_window.has_focus(), 'a click keeps it open and focuses it');
 
+        // The clock.
+        await close();
+        const middle = Main.layoutManager.primaryMonitor.width / 2;
+        await moveTo(middle + 30, 300);
+        const near = GLib.get_monotonic_time();
+        await moveTo(middle + 90, 12);
+        await waitFor(trayShown, 'the tray to open near the clock');
+        report('time to open near the clock (ms)', (GLib.get_monotonic_time() - near) / 1000);
+        check(isCentred(0) && !tray().meta_window.has_focus(),
+            'the pointer near the clock opens the tray, without focus');
+        await sleep(1200);
+        check(trayShown(), 'it stays while the pointer is there');
+        await moveTo(middle + 90, 90);
+        await sleep(1200);
+        check(trayShown(), 'and while the pointer is on the tray');
+        await moveTo(300, 380);
+        await waitFor(() => !tray(), 'the tray to close');
+        check(true, 'it closes after the pointer has left');
+        const {dateMenu} = Main.panel.statusArea;
+        await moveTo(middle, 12);
+        await waitFor(trayShown, 'the tray to open again');
+        input.button(true);
+        await sleep(40);
+        input.button(false);
+        await waitFor(() => !tray(), 'the tray to make room');
+        check(dateMenu.menu.isOpen, 'a click on the clock still opens the calendar');
+        await moveTo(middle + 20, 12);
+        await sleep(600);
+        check(!tray(), 'the tray does not come over it');
+        dateMenu.menu.close();
+        await moveTo(300, 12);
+        await sleep(600);
+        check(!tray(), 'the rest of the bar does not open it');
+        onHover = false;
+        await moveTo(middle, 12);
+        await sleep(600);
+        check(!tray(), 'nor does the clock when that is switched off');
+        onHover = true;
+        await moveTo(300, 380);
+
+        // Several items with the mouse alone: the tray has no focus.
+        await moveTo(middle, 12);
+        await waitFor(trayShown, 'the tray');
+        const click = async (x, y) => {
+            await moveTo(x, y);
+            await sleep(60);
+            input.button(true);
+            await sleep(40);
+            input.button(false);
+            await sleep(500);
+        };
+
         // Drag out.
         const tile = column => {
             // Up to six tiles of 101 px with gaps of 4 px, in the middle of the tray.
@@ -161,6 +216,26 @@ export function run() {
             await screenshot('drag-out');
             input.button(false);
         };
+        await click(...tile(0));
+        await click(...tile(1));
+        await click(...tile(2));
+        await click(...tile(1));
+        await screenshot('selected');
+        await dropOnTarget(...tile(2));
+        await waitFor(() => target.title === 'target 2', 'two files on the target');
+        check(true, 'each click selects one more, and they are dragged out together');
+        const {x: left, y: top, width: wide} = tray().meta_window.get_frame_rect();
+        const pasteAt = left + wide - 210;
+        await click(pasteAt, top + 25);
+        await waitFor(() => pasted.length === 1, 'the items to paste');
+        check(pasted[0].uris.join() === [0, 2].map(i => readList()[i]).join() && !pasted[0].copyOnly,
+            'Paste hands over the selected items');
+        await waitFor(() => !tray(), 'the tray to close');
+        check(!global.display.focus_window?.title.includes('Shelf'), 'the app has the focus again');
+        await moveTo(300, 380);
+        shelf.show();
+        await waitFor(trayShown, 'the tray');
+        await sleep(300);
         await dropOnTarget(...tile(0));
         await waitFor(() => target.title === 'target 1', 'one file on the target');
         check(true, 'one file can be dragged out');
@@ -191,7 +266,7 @@ export function run() {
         await waitFor(() => !tray() && !process.get_identifier(), 'the helper to stop');
         check(!badge(), 'destroy() removes the badge and stops the helper');
         GLib.unlink(`${home}/beach.png`);
-        shelf = new ShelfController({extensionPath, settings});
+        shelf = new ShelfController({extensionPath, settings, onPaste});
         await waitFor(() => count() === 5, 'the saved count');
         check(!shelf._helper, 'the count is restored without the helper');
         shelf.toggle();
@@ -232,7 +307,7 @@ export function run() {
             shelf.destroy();
             await waitFor(() => !tray(), 'the tray to close');
             GLib.file_set_contents(`${GLib.get_user_data_dir()}/satchel/shelf.json`, contents);
-            shelf = new ShelfController({extensionPath, settings});
+            shelf = new ShelfController({extensionPath, settings, onPaste});
             shelf.toggle();
             await waitFor(trayShown, 'the tray');
             await sleep(300);

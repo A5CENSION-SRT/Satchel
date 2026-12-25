@@ -21,7 +21,9 @@ export function run() {
         } = await createShelfScene();
 
         const settings = {get_boolean: () => true};
-        let shelf = new ShelfController({extensionPath, settings});
+        const pasted = [];
+        const onPaste = uris => pasted.push(uris);
+        let shelf = new ShelfController({extensionPath, settings, onPaste});
         const close = async () => {
             shelf.hide();
             await waitFor(() => !tray(), 'the tray to close');
@@ -30,7 +32,7 @@ export function run() {
             shelf.destroy();
             await waitFor(() => !tray(), 'the tray to close');
             writeList(uris);
-            shelf = new ShelfController({extensionPath, settings});
+            shelf = new ShelfController({extensionPath, settings, onPaste});
             shelf.toggle();
             await waitFor(trayShown, 'the tray');
             await sleep(300);
@@ -62,9 +64,30 @@ export function run() {
         await sleep(100);
         check(new TextDecoder().decode(GLib.file_get_contents(opened)[1]) === `${home}/${names[0]}\n`,
             'Enter opens the focused item');
+        // The second of up to six tiles.
+        const {x: trayX, y: trayY, width: trayWidth} = tray().meta_window.get_frame_rect();
+        await moveTo(trayX + trayWidth / 2 - 157, trayY + 85);
+        for (const pressed of [true, false, true, false]) {
+            input.button(pressed);
+            await sleep(50);
+        }
+        await waitFor(() => new TextDecoder().decode(GLib.file_get_contents(opened)[1]).includes(names[1]),
+            'a double click to open a file');
+        check(true, 'a double click opens an item');
+        await moveTo(trayX + 20, trayY + 25);
+        await press('Left');
         for (const key of ['Right', 'space', 'Right', 'Right', 'space'])
             await press(key);
         await screenshot('keyboard');
+        await press('Control_L', 'Return');
+        await waitFor(() => !tray(), 'the tray to close');
+        check(pasted.length === 1 && pasted[0].join() === [uri(names[1]), uri(names[3])].join() &&
+            target.has_focus(), 'Ctrl+Enter pastes the selected ones into the app');
+        shelf.toggle();
+        await waitFor(trayShown, 'the tray');
+        await sleep(300);
+        for (const key of ['Right', 'space', 'Right', 'Right', 'space'])
+            await press(key);
         await press('Delete');
         check(has(0, 2, 4, 5), 'arrows move and Space selects several, which Delete removes');
         await press('Delete');

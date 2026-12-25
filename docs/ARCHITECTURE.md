@@ -12,6 +12,7 @@ drag signals -> ShelfController -> shelf/shelf.js (separate GTK 4 process)
 ## Findings from testing on GNOME 50.1
 
 - `Main.inputMethod.commit(text)` inserts text into the focused client, emoji included. After a Shell popup closes, wait until `Main.inputMethod.currentFocus` is set again (about 5 ms).
+- `Main.inputMethod.commit()` sends its text with the next update of the stage, to whatever has the keyboard then. A grab taken back at once gets the text itself, so `Frame.lendKeyboard()` waits for `after-update`.
 - Keys typed into a Shell entry go through IBus and come back later. A handler that acts on Enter at once overtakes the letters before it, so handle only events with `FLAG_INPUT_METHOD`.
 - IBus takes Super+. for its own emoji picker while a text field has focus. Changing `hotkey` in `org.freedesktop.ibus.panel.emoji` frees it at once.
 - GJS can't implement `Meta.SelectionSource.read_async()`, so a clip goes back on the clipboard in one format, offered under several names.
@@ -57,9 +58,9 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 - `clips` — array in display order: pinned first (manual order), then unpinned (newest first).
 - `async add({text, formats: [{mime, bytes}], app})` -> clip. `bytes` is `GLib.Bytes`. Equal content moves to the top and keeps its pin and tag. `kind` is worked out here via `detectKind`.
 - `async addQuill(tag, text)` -> clip, pinned and tagged. Names are unique, ignoring case, accents and spaces around them: when the name is taken, that entry gets the new text. `quillNamed(tag)` -> clip or null, so that callers can ask first.
-- `remove(id)`, `setPinned(id, pinned)`, `setTag(id, tag)` (a tag pins the clip; unpinning clears the tag), `setText(id, text)`, `move(id, delta)` (within its pinned/unpinned group), `touch(id)` (used now; unpinned go to the top), `clearUnpinned()`, `setHistoryLimit(n)`, `get(id)`
+- `remove(...ids)`, `setPinned(id, pinned)`, `setTag(id, tag)` (a tag pins the clip; unpinning clears the tag), `setText(id, text)`, `move(id, delta)` (within its pinned/unpinned group), `touch(id)` (used now; unpinned go to the top), `clearUnpinned()`, `setHistoryLimit(n)`, `get(id)`
 - `async addNote(text)` -> clip, pinned, with `note` set.
-- `remove(id)` and `clearUnpinned()` can be undone for 5 minutes: `canUndo`, and `undo()` -> ids of the clips that came back, with pin, tag, place and files. Each removal is one step, newest first. After that the files are deleted. The index keeps removed clips too, because the Shell turns extensions off while the screen is locked. A clip dropped by the history limit or by auto-clear can't be brought back.
+- `remove(...ids)` and `clearUnpinned()` can be undone for 5 minutes: `canUndo`, and `undo()` -> ids of the clips that came back, with pin, tag, place and files. Each removal is one step, newest first. After that the files are deleted. The index keeps removed clips too, because the Shell turns extensions off while the screen is locked. A clip dropped by the history limit or by auto-clear can't be brought back.
 - `setAutoClearDays(n)`: drops unpinned clips not used for `n` days, 0 for never. One timer, set for the next clip to expire; none when there is nothing to do.
 - `async readFormats(id)` -> `[{mime, bytes}]`
 - `blobPath(id, mimePrefix)` -> absolute path or null, for thumbnails
@@ -112,10 +113,10 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 - `new ScreenText({getLanguage})`; `async capture()` -> recognised text, `''` when none, `null` when cancelled. Uses the Shell's `SelectArea` and `Shell.Screenshot`, enlarges the image, and pipes it to `tesseract` without writing a file. Throws an error with a message fit to show when Tesseract is missing.
 
 ### ui/popup.js — `export class Popup`
-- `new Popup({store, emojiIndex, settings, onPaste, onAction, onStack, openPrefs})`
+- `new Popup({store, emojiIndex, settings, onPaste, onPasteParts, onAction, onStack, openPrefs})`
 - `open(first, anchor)` with `first` `'clipboard'` or `'quill'`; `close()`; `isOpen`. `prepare()` draws it once, unseen, in idle time; call it when clips and emoji are loaded.
 - Follows the `tabs` and `popup-*` settings while open, without a restart. Ctrl+N and Ctrl+E open the Quill form inside the popup.
-- `onPaste({clip?, emoji?, plain, copyOnly})`, `onAction(actionId, clip)`, `onStack(clip)`. The popup closes itself before calling `onPaste` and `onAction`.
+- `onPaste({clip?, emoji?, plain, copyOnly})`, `onAction(actionId, clip)`, `onStack(clip)`. The popup closes itself before calling `onPaste` and `onAction`, except for an emoji, for which it only gives the keyboard back. `onPasteParts(parts, clips, copyOnly)` is for several clips, with the parts from `joinClips()`.
 
 | File in `ui/` | Job |
 |---|---|
@@ -135,17 +136,20 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 ### lib/pasteStack.js — `export class PasteStack`
 - `collecting` (boolean), `ids`, `push(id)`, `next()` -> id or null, `clear()`, `connect(cb)`, `disconnect(id)`. Adding does not remove duplicates; order is first in, first out.
 
+### lib/parts.js
+- `joinClips(clips, plain)` -> `[{kind: 'text' | 'files' | 'image', text, clip}]`, the pastes that several clips take. `linesToUris(text)` and `urisToLines(uris)` convert lists of files.
+
 ### platform/shortcuts.js — `export class Shortcuts`
 - `new Shortcuts({settings, openPrefs, handlers})`, `handlers` being an object from settings key to function. Binds them, follows changes to the settings, and tells the user once when a shortcut is already taken.
 - Keys that IBus uses for its emoji picker are taken from it, noted in `ibus-keys` and given back when the shortcut changes or Satchel is turned off.
 
 ### platform/shelfController.js — `export class ShelfController`
-- `new ShelfController({extensionPath, settings, idleTime})`, `idleTime` being the ms after which the hidden helper quits, 5 minutes by default; `toggle()`, `show()`, `hide()`.
-- Shows the tray centred under the top bar when a client drag comes near it anywhere along its width, hides it when the drag leaves. A count button in the top bar opens it again. The helper starts on first use, and is restarted at most once if it crashes.
+- `new ShelfController({extensionPath, settings, onPaste, idleTime})`, `onPaste(uris, copyOnly)` being called when items are to be pasted, and `idleTime` being the ms after which the hidden helper quits, 5 minutes by default; `toggle()`, `show()`, `hide()`.
+- Shows the tray centred under the top bar when a client drag comes near it anywhere along its width, hides it when the drag leaves. A count button in the top bar opens it again, and so does the pointer near the clock when there are items. Both open it without the focus. The helper starts on first use, and is restarted at most once if it crashes.
 
 ### shelf/shelf.js
-- `trayShape.js` draws the outline. The controller sends the bar's colour with each `show`, taken from the screen when the bar is see-through.
-- GTK 4 GJS program (`gjs -m`). Reads commands and writes events as JSON lines on stdin/stdout. Holds links to files, and saves dropped images that have no file in `~/.local/share/satchel/shelf/`. Contents survive a restart, in `shelf.json`. Items leave the shelf as copies; originals are never moved.
+- `trayShape.js` draws the outline. The controller sends the bar's colour with each `show`. When the bar is see-through, it is the darkest of a few places on the screen, or the lightest under dark text.
+- GTK 4 GJS program (`gjs -m`). Reads commands and writes events as JSON lines on stdin/stdout. Holds links to files, and saves dropped images that have no file in `~/.local/share/satchel/shelf/`. Contents survive a restart, in `shelf.json`. Items leave the shelf as copies; originals are never moved. To paste, it only names the items: a window without the focus can't use the clipboard, so the Shell does that.
 
 ### service.js — `export class Service`
 - `new Service({store})` exports D-Bus object `/org/gnome/Shell/Extensions/Satchel`, interface `org.gnome.Shell.Extensions.Satchel`, on the Shell's connection, so `prefs.js` can manage Quill entries without touching the files: `ListQuills() -> a(sss)` (id, tag, text), `AddQuill(ss) -> s`, `UpdateQuill(sss)`, `RemoveQuill(s)`, `ClearHistory()`, signal `Changed`. It answers only the owner of `org.gnome.Shell.Extensions`, the process that shows extension settings.

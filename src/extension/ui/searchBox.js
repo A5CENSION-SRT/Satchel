@@ -88,10 +88,16 @@ export class SearchBox {
         return choices;
     }
 
-    // Whether Right would have nothing left to move over.
+    // Whether Right would have nothing left to move over. When all is selected,
+    // the text is there to be replaced, not to be moved in.
     get isCursorAtEnd() {
-        return [-1, this.text.length].includes(this._text.cursor_position) &&
-            !this._text.get_selection();
+        const selection = this._text.get_selection();
+        return selection ? selection === this.text
+            : [-1, this.text.length].includes(this._text.cursor_position);
+    }
+
+    selectAll() {
+        this._text.set_selection(0, -1);
     }
 
     focus() {

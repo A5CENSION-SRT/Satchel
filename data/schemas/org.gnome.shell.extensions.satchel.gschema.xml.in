@@ -53,6 +53,10 @@
       <default>true</default>
       <summary>Show the shelf when something is dragged to the top bar</summary>
     </key>
+    <key name="shelf-on-hover" type="b">
+      <default>true</default>
+      <summary>Show a shelf with items when the pointer is near the clock</summary>
+    </key>
     <key name="ocr-language" type="s">
       <default>'eng'</default>
       <summary>Tesseract language used to read text from the screen</summary>
@@ -66,7 +70,7 @@
       <summary>Show the top bar icon</summary>
     </key>
     <key name="tabs" type="as">
-      <default>['clipboard', 'quill', 'emoji']</default>
+      <default>['clipboard', 'emoji', 'quill']</default>
       <summary>Popup tabs that are shown, in order</summary>
     </key>
     <key name="popup-width" type="i">

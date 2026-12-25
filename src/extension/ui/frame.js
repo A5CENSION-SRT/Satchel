@@ -56,6 +56,8 @@ export class Frame {
         this._onHidden = onHidden;
         this._onResize = onResize;
         this._grab = null;
+        // Whether the app has the keyboard for a moment, see lendKeyboard().
+        this._isLent = false;
         this._anchor = null;
         // Where placePopup() put the panels, null until the first layout.
         this._place = null;
@@ -115,7 +117,7 @@ export class Frame {
     }
 
     get isOpen() {
-        return this._grab !== null;
+        return this._grab !== null || this._isLent;
     }
 
     // To be followed by layOut() and open(), once the panels are filled. They are
@@ -144,8 +146,7 @@ export class Frame {
         Shell.util_set_hidden_from_pick(this.actor, false);
         // The words that an input method offers place themselves above the keyboard.
         Main.uiGroup.set_child_below_sibling(this.actor, Main.layoutManager.keyboardBox);
-        if (!this._grab)
-            this._grab = Main.pushModal(this.actor, {actionMode: Shell.ActionMode.POPUP});
+        this._takeGrab();
         // If it was still closing, it turns around from where it is.
         this.actor.ease({opacity: 255, translation_y: 0, ...SOFTLY});
     }
@@ -153,12 +154,11 @@ export class Frame {
     // The app gets the keyboard back at once, so that pasting does not wait for
     // the animation.
     close() {
-        if (!this._grab)
+        if (!this.isOpen)
             return;
 
-        const grab = this._grab;
-        this._grab = null;
-        Main.popModal(grab);
+        this._isLent = false;
+        this._releaseGrab();
         Shell.util_set_hidden_from_pick(this.actor, true);
         this.actor.ease({
             opacity: 0,
@@ -166,6 +166,38 @@ export class Frame {
             ...SOFTLY,
             onComplete: () => this.hide(),
         });
+    }
+
+    // Gives the keyboard back to the app until the promise of the callback is
+    // settled, with the popup still in sight. Returns whether it is still open.
+    async lendKeyboard(callback) {
+        this._isLent = true;
+        this._releaseGrab();
+        await callback();
+        // Inserted text goes out with the events of the next update, to whatever has
+        // the keyboard then.
+        await new Promise(resolve => {
+            const id = global.stage.connect('after-update', () => {
+                global.stage.disconnect(id);
+                resolve();
+            });
+            global.stage.schedule_update();
+        });
+        if (!this._isLent)
+            return false;
+        this._isLent = false;
+        this._takeGrab();
+        return true;
+    }
+
+    _takeGrab() {
+        this._grab ??= Main.pushModal(this.actor, {actionMode: Shell.ActionMode.POPUP});
+    }
+
+    _releaseGrab() {
+        if (this._grab)
+            Main.popModal(this._grab);
+        this._grab = null;
     }
 
     hide() {

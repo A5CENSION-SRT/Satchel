@@ -75,18 +75,23 @@
     icon-size: 16px;
 }
 
+/* They share the width, which is little for long names. */
+.satchel-tabs .satchel-button {
+    padding: 5px 2px;
+}
+
 .satchel-icon-button,
 .satchel-groups .satchel-button {
     padding: 8px;
 }
 
 .satchel-button:hover {
-    background-color: rgba(128, 128, 128, 0.15);
+    background-color: rgba(128, 128, 128, 0.12);
 }
 
 .satchel-button:selected,
 .satchel-button:checked {
-    background-color: rgba(128, 128, 128, 0.25);
+    background-color: rgba(128, 128, 128, 0.32);
 }
 
 /* Fades the row that is only partly visible. */
@@ -96,6 +101,15 @@
 
 .satchel-row {
     padding: 6px 8px;
+}
+
+/* One of several that are pasted together. */
+.satchel-panel .satchel-row.satchel-marked {
+    background-color: st-transparentize(-st-accent-color, 0.75);
+}
+
+.satchel-panel .satchel-row.satchel-marked:selected {
+    background-color: st-transparentize(-st-accent-color, 0.5);
 }
 
 .satchel-row-box {

@@ -8,6 +8,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -89,6 +90,13 @@ export function run() {
         await sleep(300);
         check(Object.keys(satchel._emoji.usage).length === 1, 'the use of the emoji is counted');
         report('emoji for "sad"', satchel._emoji.usage);
+        await input.type('party');
+        await press(Clutter.KEY_Return);
+        await sleep(200);
+        check(satchel._popup.isOpen && await clipboardText() === '🎉',
+            'several emoji go in without opening it again');
+        await press(Clutter.KEY_Escape);
+        check(!satchel._popup.isOpen, 'Esc closes it at once');
 
         // Enter must not overtake the letters before it, however fast they come.
         satchel._store.addQuill('zebra', 'stripes');
@@ -104,6 +112,33 @@ export function run() {
             await copy(`other ${i}`);
         }
         check(found === 15, `fast typing finds the entry (${found} of 15)`);
+
+        // Several at once, from the popup and from the shelf.
+        const store = satchel._store;
+        for (const text of ['second line', 'first line'])
+            await store.add({text, formats: []});
+        await press(SUPER, Clutter.KEY_x);
+        // Below the pinned ones.
+        for (const {pinned} of store.clips) {
+            if (pinned)
+                await press(Clutter.KEY_Down);
+        }
+        await press(SHIFT, Clutter.KEY_Down);
+        await press(Clutter.KEY_Return);
+        await sleep(300);
+        const recent = store.clips.filter(clip => !clip.pinned).slice(0, 2).map(({text}) => text);
+        check(await clipboardText() === 'first line\nsecond line' &&
+            recent.join() === 'first line,second line', 'two clips are pasted together');
+        store.remove(...store.clips.filter(({text}) => recent.includes(text)).map(({id}) => id));
+        satchel._shelf._onPaste(['https://example.org/a', 'https://example.org/b'], false);
+        await sleep(300);
+        check(await clipboardText() === 'https://example.org/a\nhttps://example.org/b',
+            'links from the shelf are pasted as text');
+        satchel._shelf._onPaste(['file:///tmp/a%20b', 'file:///tmp/c'], false);
+        await sleep(300);
+        const mimes = global.display.get_selection().get_mimetypes(Meta.SelectionType.SELECTION_CLIPBOARD);
+        check(mimes[0] === 'text/uri-list' &&
+            await clipboardText() === 'file:///tmp/a%20b\r\nfile:///tmp/c', 'and files as files');
 
         // Paste stack.
         const [newest] = satchel._store.clips.filter(clip => !clip.pinned);

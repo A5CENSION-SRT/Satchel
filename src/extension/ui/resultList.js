@@ -39,6 +39,9 @@ export class ResultList {
         this._selectedCell = null;
         this._lines = [];
         this._lineOfItem = [];
+        // Ids of the clips that are chosen to be pasted together. They stay chosen
+        // while a search hides them.
+        this._marked = new Set();
     }
 
     // `width` is that of the list, `height` that of the whole popup.
@@ -68,6 +71,51 @@ export class ResultList {
 
     get item() {
         return this.items[this.selected] ?? null;
+    }
+
+    // The marked clips that are listed, from top to bottom.
+    get marked() {
+        return this.items.map(({clip}) => clip).filter(clip => this._marked.has(clip?.id));
+    }
+
+    toggleMark() {
+        const id = this.item?.clip?.id;
+        if (!id)
+            return;
+        if (!this._marked.delete(id))
+            this._marked.add(id);
+        this._onMarked();
+    }
+
+    // Marks the next row as well, or takes back the last one when it goes back.
+    extendMarks(step) {
+        const id = this.item?.clip?.id;
+        const next = this.items[this.selected + step]?.clip?.id;
+        if (!id)
+            return;
+        if (next && this._marked.has(id) && this._marked.has(next))
+            this._marked.delete(id);
+        else
+            [id, next].filter(other => other).forEach(other => this._marked.add(other));
+        if (next)
+            this.select(this.selected + step);
+        this._onMarked();
+    }
+
+    clearMarks() {
+        if (this._marked.size === 0)
+            return;
+        this._marked.clear();
+        this._onMarked();
+    }
+
+    _onMarked() {
+        this._view.builtLines.forEach(built => this._syncNumber(built));
+        this._onSelect(this._selectedCell?.accessible_name ?? '');
+    }
+
+    _syncNumber(built) {
+        built.setNumber?.(built.first, this._marked.has(this.items[built.first]?.clip?.id));
     }
 
     // Whether the selected row leaves out part of its clip.
@@ -156,6 +204,11 @@ export class ResultList {
         return this._lines[this._lineOfItem[this.selected]].first === this.selected;
     }
 
+    get isAtLineEnd() {
+        const line = this._lines[this._lineOfItem[this.selected] + 1];
+        return (line?.first ?? this.items.length) === this.selected + 1;
+    }
+
     // Heights depend on the theme and the size of text, and are measured again
     // when one of them has changed.
     _measureHeights(scale) {
@@ -224,7 +277,10 @@ export class ResultList {
             cell.connect('clicked', (_cell, button) => {
                 const [, , modifiers] = global.get_pointer();
                 this._selectInPlace(built.first + column);
-                this._onClick(button, (modifiers & Clutter.ModifierType.SHIFT_MASK) !== 0);
+                this._onClick(button, {
+                    shift: (modifiers & Clutter.ModifierType.SHIFT_MASK) !== 0,
+                    ctrl: (modifiers & Clutter.ModifierType.CONTROL_MASK) !== 0,
+                });
             });
         });
         return built;
@@ -233,7 +289,7 @@ export class ResultList {
     // Lines are used again for other places in the list.
     _onPlaced(built, {first, items}) {
         built.first = first;
-        built.setNumber?.(first);
+        this._syncNumber(built);
         const column = this.selected - first;
         if (column >= 0 && column < items.length)
             this._markSelected(built.cells[column]);

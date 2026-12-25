@@ -5,8 +5,9 @@ import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {joinClips} from '../lib/parts.js';
 import {buildIndex} from '../lib/search.js';
 import {Commands} from './commands.js';
 import {clipTitle} from './details.js';
@@ -27,11 +28,12 @@ import {WarmUp} from './warmUp.js';
 // Connects the parts of the popup and keeps its state: what is searched, and
 // which mode it is in.
 export class Popup {
-    constructor({store, emojiIndex, settings, onPaste, onAction, onStack, openPrefs}) {
+    constructor({store, emojiIndex, settings, onPaste, onPasteParts, onAction, onStack, openPrefs}) {
         this._store = store;
         this._emojiIndex = emojiIndex;
         this._settings = settings;
         this._onPaste = onPaste;
+        this._onPasteParts = onPasteParts;
         this._onAction = onAction;
         this._onStack = onStack;
         this._openPrefs = openPrefs;
@@ -86,9 +88,13 @@ export class Popup {
         this._list = new ResultList({
             images: this._images,
             onSelect: name => this._onSelect(name),
-            onClick: (button, shift) => {
+            // Once a clip is marked, a click marks others, without a key to hold.
+            onClick: (button, {shift, ctrl}) => {
                 if (button === Clutter.BUTTON_SECONDARY)
                     this._openActions();
+                else if (this._list.item.clip && this._mode === 'search' &&
+                    (ctrl || this._list.marked.length > 0))
+                    this._list.toggleMark();
                 else
                     this._activate(shift);
             },
@@ -107,6 +113,7 @@ export class Popup {
             onBack: () => this._goBack(),
             onUndo: () => this._commands.undo(),
             onSave: () => this._save(),
+            onPaste: () => this._pasteMarked(),
             onActions: () => this._openActions(),
             onPreview: () => this._togglePreview(),
             onSettings: () => this._showSettings(),
@@ -130,6 +137,7 @@ export class Popup {
             onStack: this._onStack,
             popup: {
                 paste: (item, options) => this._paste(item, options),
+                pasteMarked: options => this._pasteMarked(options),
                 runAction: (id, clip) => {
                     this.close();
                     this._onAction(id, clip);
@@ -176,10 +184,13 @@ export class Popup {
         this._first = first;
         this._scope = 'all';
         this._emojiGroup = null;
+        // Whether an emoji was inserted, after which Esc closes at once.
+        this._hasInserted = false;
         this._showsDetails = false;
         this._cancelRest();
         // So that no time goes into rows of the last opening that are replaced.
         this._list.actor.hide();
+        this._list.clearMarks();
         this._frame.prepare(anchor);
         this._setMode('search', '');
         this._layOut();
@@ -312,6 +323,10 @@ export class Popup {
     _goBack() {
         if (this._mode !== 'search')
             this._leaveMode();
+        else if (this._list.marked.length > 0)
+            this._list.clearMarks();
+        else if (this._hasInserted)
+            this.close();
         else if (this._searchBox.text)
             this._searchBox.text = '';
         else if (this._scope !== 'all')
@@ -328,11 +343,12 @@ export class Popup {
         this._list.slideIn(Math.sign(step));
     }
 
-    _switchTab(step) {
+    // Tab goes round in a circle, the arrows stop at the ends.
+    _switchTab(step, wraps = true) {
         const {scopes} = this._tabBar;
-        const next = scopes.indexOf(this._scope) + step + scopes.length;
-        if (this._tabBar.tabs.visible)
-            this._setScope(scopes[next % scopes.length]);
+        const next = scopes.indexOf(this._scope) + step;
+        if (this._tabBar.tabs.visible && (wraps || scopes[next]))
+            this._setScope(scopes[(next + scopes.length) % scopes.length]);
     }
 
     _setEmojiGroup(group) {
@@ -419,8 +435,10 @@ export class Popup {
         this._syncFooter();
         this._syncPreview();
         // The focus stays in the search box, so screen readers have to be told.
-        if (this.isOpen && name)
-            this._frame.actor.get_accessible().emit('notification', name, Atk.Live.POLITE);
+        if (this.isOpen && name) {
+            const text = this._list.marked.length > 0 ? `${name}, ${this._getStatus()}` : name;
+            this._frame.actor.get_accessible().emit('notification', text, Atk.Live.POLITE);
+        }
     }
 
     _syncFooter() {
@@ -428,6 +446,7 @@ export class Popup {
         this._footer.sync({
             mode: this._mode,
             hasActions: Boolean(item?.clip || item?.emoji),
+            hasMarks: this._list.marked.length > 0,
             canUndo: this._store.canUndo,
             hasPreview: this._frame.hasCard,
             status: this._getStatus(item),
@@ -435,6 +454,9 @@ export class Popup {
     }
 
     _getStatus(item) {
+        const marks = this._mode === 'search' ? this._list.marked.length : 0;
+        if (marks > 0)
+            return ngettext('%d selected', '%d selected', marks).format(marks);
         if (this._mode === 'actions')
             return this._subject.emoji?.n ?? clipTitle(this._subject.clip);
         if (this._mode === 'search' && item?.emoji)
@@ -512,11 +534,15 @@ export class Popup {
                 if (!this._list.items[index])
                     return;
                 this._list.select(index);
-                this._activate(plain);
+                if (this._list.marked.length > 0)
+                    this._list.toggleMark();
+                else
+                    this._activate(plain);
             },
             showNumbers: visible => this._list.showBadges(visible),
             moveLines: step => this._list.moveLines(step),
-            moveInGrid: step => this._moveInGrid(step),
+            extendMarks: step => this._list.extendMarks(step),
+            moveSideways: step => this._moveSideways(step),
             scrollPreview: pages => this._preview.scrollPages(pages),
             switchTab: step => this._switchTab(step),
             switchEmojiGroup: step => {
@@ -564,25 +590,66 @@ export class Popup {
             this._save();
         else if (item?.type === 'action')
             item.action.run();
+        else if (this._list.marked.length > 0)
+            this._pasteMarked({plain});
         else if (item)
             this._paste(item, {plain});
     }
 
     _paste({clip, emoji}, {plain = false, copyOnly = false}) {
+        if (emoji && !plain && !copyOnly && this._settings.get_boolean('paste-directly')) {
+            this._insertEmoji(emoji).catch(logError);
+            return;
+        }
         this.close();
         // An image has no plain text to fall back to.
         this._onPaste({clip, emoji, plain: plain && clip?.kind !== 'image', copyOnly});
     }
 
-    // With a query, Left and Right edit it. The grid takes over when Right is
-    // pressed at the end of the query, until Left reaches the first column.
-    _moveInGrid(step) {
-        if (this._list.item?.type !== 'emoji')
+    // The clipboard has room for one part only.
+    _pasteMarked({plain = false, copyOnly = false} = {}) {
+        const {marked} = this._list;
+        const parts = joinClips(marked, plain);
+        const onlyCopy = copyOnly || !this._settings.get_boolean('paste-directly');
+        if (onlyCopy && parts.length > 1) {
+            this._footer.setWarning(_('Different kinds of items can’t be copied together'));
+            this._frame.fitContent();
+            return;
+        }
+        this.close();
+        this._onPasteParts(parts, marked, onlyCopy);
+    }
+
+    // The popup stays open, as emoji are often used several at a time. The next
+    // letters replace the search for this one.
+    async _insertEmoji(emoji) {
+        const isOpen = await this._frame.lendKeyboard(
+            () => this._onPaste({emoji, plain: false, copyOnly: false}));
+        if (!isOpen)
+            return;
+        this._hasInserted = true;
+        this._searchBox.focus();
+        this._searchBox.selectAll();
+        this._footer.setMessage(_('Inserted %s, Esc when done').format(emoji.c));
+    }
+
+    // Left and Right move between emoji, and at the end of a row, or without
+    // emoji, between tabs. With a query they edit it. The emoji take over when
+    // Right is pressed at the end of the query, until Left reaches the first one.
+    _moveSideways(step) {
+        if (this._mode !== 'search')
             return false;
-        if (this._searchBox.text &&
-            (!this._searchBox.isCursorAtEnd || (step < 0 && this._list.isAtLineStart)))
-            return false;
-        this._list.moveInGrid(step);
+        const isEmoji = this._list.item?.type === 'emoji';
+        const isAtEdge = !isEmoji || (step < 0 ? this._list.isAtLineStart : this._list.isAtLineEnd);
+        if (this._searchBox.text) {
+            if (!isEmoji || !this._searchBox.isCursorAtEnd || (step < 0 && isAtEdge))
+                return false;
+            this._list.moveInGrid(step);
+        } else if (isAtEdge) {
+            this._switchTab(step, false);
+        } else {
+            this._list.moveInGrid(step);
+        }
         return true;
     }
 

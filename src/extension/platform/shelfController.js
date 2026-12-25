@@ -22,7 +22,9 @@ const SHRINK_TIME = 200;
 // How wide the tray is, compared to its full width, when it leaves the bar.
 const START_WIDTH = 0.7;
 const HIDE_DELAY = 900;
-const HOVER_DELAY = 250;
+const HOVER_DELAY = 180;
+// The part of the bar that opens the tray, to each side of its middle.
+const CLOCK_REACH = 200;
 // GTK can take some seconds to start on a busy computer.
 const OPEN_TIMEOUT = 10000;
 // Hidden, the helper uses no CPU but about 65 MB of memory.
@@ -42,35 +44,45 @@ function luminance(rgb) {
 }
 
 // The colour of the top bar, for the tray to match. When another extension makes
-// the bar see-through, it is taken from the screen, and shifted as far as the
-// text on the tray needs to be easy to read.
+// the bar see-through, it can have many colours. Then the one on which text is
+// easiest to read is taken from the screen, and shifted as far as is needed.
 async function getBarLook(monitor) {
     const node = Main.panel.get_theme_node();
     const text = node.get_foreground_color();
     const dark = luminance([text.red, text.green, text.blue]) > 0.5;
     let color = node.get_background_color();
     if (color.alpha < 255) {
-        // Beside the clock.
+        // On both sides of the clock.
+        const x = monitor.x + Math.round(monitor.width / 2);
+        const y = monitor.y + Math.round(Main.panel.height / 2);
         try {
-            [color] = await new Shell.Screenshot().pick_color(
-                monitor.x + Math.round(monitor.width / 2) - 200,
-                monitor.y + Math.round(Main.panel.height / 2));
+            const colors = await Promise.all([-300, -100, 100, 300].map(
+                offset => new Shell.Screenshot().pick_color(x + offset, y)));
+            const score = ([{red, green, blue}]) => luminance([red, green, blue]);
+            colors.sort((a, b) => dark ? score(a) - score(b) : score(b) - score(a));
+            [[color]] = colors;
         } catch {
             // The colour of the theme does as well, just less smoothly.
         }
     }
 
     let rgb = [color.red, color.green, color.blue];
-    while (dark ? luminance(rgb) > 0.14 : luminance(rgb) < 0.5)
-        rgb = rgb.map(value => dark ? value * 0.95 : 255 - (255 - value) * 0.95);
+    while (dark ? luminance(rgb) > 0.14 : luminance(rgb) < 0.5) {
+        // It fades to grey on the way, as a dark yellow, for example, is olive.
+        const grey = (rgb[0] + rgb[1] + rgb[2]) / 3;
+        rgb = rgb.map(value => value * 0.9 + grey * 0.1)
+            .map(value => dark ? value * 0.95 : 255 - (255 - value) * 0.95);
+    }
     return {color: `rgb(${rgb.map(Math.round).join()})`, dark};
 }
 
 // Runs the shelf window (shelf/shelf.js) and decides when and where it shows.
 export class ShelfController {
-    constructor({extensionPath, settings, idleTime = IDLE_TIME}) {
+    // onPaste gets the addresses to paste, and whether they can only be copied.
+    constructor({extensionPath, settings, onPaste, idleTime = IDLE_TIME}) {
         this._script = GLib.build_filenamev([extensionPath, 'shelf', 'shelf.js']);
         this._settings = settings;
+        this._onPaste = onPaste;
         this._idleTime = idleTime;
         this._cancellable = new Gio.Cancellable();
 
@@ -90,6 +102,7 @@ export class ShelfController {
         this._openId = 0;
         this._idleId = 0;
         this._dragArmed = false;
+        this._isAtClock = false;
 
         this._createBadge();
         this._loadCount();
@@ -99,6 +112,8 @@ export class ShelfController {
             'dnd-position-change', (_dnd, x, y) => this._onDragMotion(x, y),
             'dnd-leave', () => this._onDragLeave(),
             this);
+        Main.panel.connectObject('captured-event',
+            (_panel, event) => this._onBarEvent(event), this);
         Main.layoutManager.connectObject('monitors-changed', () => this._centre(), this);
         global.display.connectObject('window-created',
             (_display, window) => this._onWindowCreated(window), this);
@@ -108,6 +123,7 @@ export class ShelfController {
         this._cancellable.cancel();
         global.backend.get_dnd().disconnectObject(this);
         global.display.disconnectObject(this);
+        Main.panel.disconnectObject(this);
         Main.layoutManager.disconnectObject(this);
         this._isOpen = false;
         this._stopHelper();
@@ -159,7 +175,7 @@ export class ShelfController {
         const click = new Clutter.ClickGesture();
         click.connect('recognize', () => this._onBadgeClicked());
         this._badge.add_action(click);
-        this._badge.connect('notify::hover', () => this._onBadgeHover());
+        this._badge.connect('notify::hover', () => this._onHover('badge', this._badge.hover));
         Main.panel.addToStatusArea(`${this._script}-badge`, this._badge);
     }
 
@@ -191,13 +207,42 @@ export class ShelfController {
         }
     }
 
-    _onBadgeHover() {
-        this._setHold('badge', this._badge.hover);
+    // The pointer near the clock opens the tray when there is something on it. A
+    // click is meant for the bar, such as for the calendar, and closes it until
+    // the pointer comes back.
+    _onBarEvent(event) {
+        const type = event.type();
+        if (type === Clutter.EventType.BUTTON_PRESS) {
+            if (this._isAtClock && !this._badge.hover)
+                this.hide();
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        let isAtClock = this._isAtClock;
+        if (type === Clutter.EventType.MOTION) {
+            const {x, width} = Main.layoutManager.primaryMonitor;
+            isAtClock = Math.abs(event.get_coords()[0] - x - width / 2) < CLOCK_REACH;
+        } else if (type === Clutter.EventType.LEAVE) {
+            isAtClock &&= Main.panel.contains(event.get_related());
+        }
+        if (isAtClock !== this._isAtClock) {
+            this._isAtClock = isAtClock;
+            this._onHover('clock', isAtClock && this._badge.visible && !this._dragging &&
+                !Main.overview.visible && this._settings.get_boolean('shelf-on-hover'));
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _onHover(reason, active) {
+        this._setHold(reason, active);
         if (this._hoverId) {
             GLib.source_remove(this._hoverId);
             this._hoverId = 0;
         }
-        if (this._badge.hover && !this._isOpen) {
+        if (active && !this._isOpen) {
+            // It starts while the pointer still has to prove that it stays.
+            this._ensureHelper();
+            this._watchIdle();
             this._hoverId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, HOVER_DELAY, () => {
                 this._hoverId = 0;
                 this._open(Main.layoutManager.primaryIndex);
@@ -298,6 +343,8 @@ export class ShelfController {
         this._isOpen = true;
         this._watchIdle();
         this._monitor = monitor;
+        // A click on the tray can take the focus as well.
+        this._previousFocus = global.display.focus_window;
         if (this._window) {
             this._grow();
             return;
@@ -403,7 +450,7 @@ export class ShelfController {
         });
     }
 
-    _onEvent({event, count, active}) {
+    _onEvent({event, count, active, uris}) {
         switch (event) {
         case 'count':
             this._helper.isReady = true;
@@ -421,6 +468,11 @@ export class ShelfController {
         case 'clipboard':
             this._helper.ownsClipboard = active;
             this._watchIdle();
+            break;
+        case 'paste':
+            this.hide();
+            // Without another window, the tray keeps the focus until it is gone.
+            this._onPaste(uris, Boolean(this._window?.has_focus()));
             break;
         case 'close':
             this.hide();

@@ -124,7 +124,13 @@ function createClipRow({type, clip}, options) {
         createClipIcon(clip, options), labels, ...extras);
     return {
         row,
-        setNumber: index => (number.text = index < NUMBERED ? `${index + 1}` : ''),
+        setNumber: (index, isMarked) => {
+            number.text = isMarked ? '✓' : index < NUMBERED ? `${index + 1}` : '';
+            if (isMarked)
+                row.add_style_class_name('satchel-marked');
+            else
+                row.remove_style_class_name('satchel-marked');
+        },
     };
 }
 
@@ -194,7 +200,8 @@ export function getSignature({first, items}, {query, compact, cellWidth, margin}
 }
 
 // Builds one line of the list. Returns its actor, one cell per item, the numbers
-// that Alt shows, and for clips a function that sets the number of the row.
+// that Alt shows, and for clips a function that sets the number of the row, or the
+// check mark when it is one of several to paste.
 export function createLine({first, items}, options) {
     const [item] = items;
     if (item.type === 'action') {

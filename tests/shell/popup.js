@@ -144,6 +144,7 @@ async function setUp() {
         emojiIndex,
         settings,
         onPaste: request => calls.push({modal: Main.modalCount, ...request}),
+        onPasteParts: (parts, clips, copyOnly) => calls.push({parts, clips, copyOnly}),
         onAction: (id, clip) => calls.push({id, clip}),
         onStack: clip => calls.push({stack: clip.id}),
         openPrefs: () => calls.push({prefs: true}),
@@ -202,8 +203,14 @@ async function keysHandled(popup, input) {
                 event.get_key_symbol() === Clutter.KEY_F12;
             return Clutter.EVENT_PROPAGATE;
         });
-        input.press(Clutter.KEY_F12);
-        await waitFor(() => arrived || !popup.isOpen, 'the keys');
+        // It goes to the app when Enter is just inserting an emoji, so try again.
+        for (let i = 0; i < 20 && !arrived && popup.isOpen; i++) {
+            input.press(Clutter.KEY_F12);
+            for (let waited = 0; waited < 250 && !arrived && popup.isOpen; waited += 10)
+                await sleep(10);
+        }
+        if (!arrived && popup.isOpen)
+            throw new Error('The keys did not arrive');
         popup._frame.actor.disconnect(id);
     }
     await sleep(60);
@@ -394,16 +401,46 @@ async function testEmoji(t) {
     await sleep(100);
     check(badges().every(({visible}) => !visible), 'letting go hides the numbers');
     await t.press('Return');
-    await waitFor(() => !popup.isOpen, 'Enter to close the popup');
-    check(t.last().emoji && t.last().modal === t.modalCount, 'Enter pastes after closing');
+    await sleep(100);
+    check(t.last().emoji && t.last().modal === t.modalCount, 'Enter gives the keyboard back to paste');
+    check(popup.isOpen && Main.modalCount === t.modalCount + 1, 'and the popup stays open');
+    await t.type('sad');
+    check(t.text() === 'sad', 'the next search replaces the last one');
+    await t.press('Return');
+    await t.press('Right');
+    const count = t.calls.length;
+    await t.press('Return');
+    check(t.calls.length === count + 1 && t.last().emoji !== t.calls.at(-2).emoji,
+        'the arrows go on from there');
+    await t.press('Shift_L', 'Return');
+    check(t.last().emoji && !popup.isOpen, 'Shift+Enter inserts and closes');
 
-    // Alt is let go only after the popup has closed.
+    // Left and Right between tabs.
+    await t.open();
+    check(popup._tabBar.scopes.join() === 'all,clipboard,emoji,quill', 'the order of the tabs');
+    await t.press('Left');
+    check(popup._scope === 'all', 'Left stops at the first tab');
+    await t.press('Right');
+    check(popup._scope === 'clipboard', 'Right goes to the next tab');
+    await t.press('Right');
+    check(popup._scope === 'emoji', 'and the next');
+    await t.press('Left');
+    check(popup._scope === 'clipboard', 'Left at the start of a row goes back');
+    await t.press('Right');
+    for (let i = 0; i < popup._list._columns; i++)
+        await t.press('Right');
+    check(popup._scope === 'quill', 'Right goes along the row and on to the next tab');
+    await t.press('Right');
+    check(popup._scope === 'quill', 'and stops at the last');
+
+    // Alt is let go only after the emoji has been inserted.
     for (let i = 0; i < 2; i++) {
         await t.open('quill');
         check(badges().length > 0 && badges().every(({visible}) => !visible),
             'emoji are not numbered when it opens');
         await t.press('Alt_L', '9');
-        check(t.last().emoji && !popup.isOpen, 'Alt+9 pastes an emoji');
+        check(t.last().emoji && popup.isOpen, 'Alt+9 inserts an emoji');
+        popup.close();
         await sleep(200);
     }
 }
@@ -530,6 +567,69 @@ async function testClipCommands(t) {
     check(store.clips[1].id === first.id && popup.isOpen, 'moves down from the actions menu');
     await t.press('Control_L', 'comma');
     check(t.last().prefs && !popup.isOpen, 'Ctrl+, opens the settings');
+}
+
+// Several clips at once.
+async function testMarking(t) {
+    const {popup, store} = t;
+    const list = popup._list;
+    const marked = () => list.marked.map(({id}) => id).join();
+    const added = [];
+    for (const text of ['three', 'two', 'one'])
+        added.unshift(await store.add({text, formats: []}));
+    const [one, two, three] = added.map(({id}) => id);
+
+    await t.open();
+    t.select(({clip}) => clip?.id === one);
+    await t.press('Shift_L', 'Down');
+    await t.press('Shift_L', 'Down');
+    check(marked() === [one, two, three].join(), 'Shift+Down marks rows');
+    await t.press('Shift_L', 'Up');
+    check(marked() === [one, two].join() && t.item().clip.id === two, 'and going back takes the last one back');
+    check(t.message() === '2 selected' && popup._footer._paste.visible, 'the footer says how many');
+    await t.press('Down');
+    await t.press('Control_L', 's');
+    await screenshot('marked');
+    await t.type('tw');
+    check(marked() === two, 'a search shows the marked ones it finds');
+    await t.press('BackSpace');
+    await t.press('BackSpace');
+    check(marked() === [one, two, three].join(), 'the others are still marked after it');
+    await t.press('Return');
+    check(!popup.isOpen && t.last().parts.length === 1 && t.last().parts[0].text === 'one\ntwo\nthree',
+        'Enter pastes them together');
+
+    await t.open();
+    check(marked() === '', 'nothing is marked the next time');
+    const cell = id => t.cellOf(({clip}) => clip?.id === id);
+    t.select(({clip}) => clip?.id === one);
+    await t.press('Control_L', 's');
+    await t.click(cell(three));
+    check(marked() === [one, three].join() && popup.isOpen, 'then a click marks one more');
+    await t.click(cell(three));
+    await t.click(cell(two));
+    await t.click(popup._footer._paste);
+    check(t.last().parts?.[0].text === 'one\ntwo', 'the mouse can choose and paste them too');
+
+    await t.open();
+    t.select(({clip}) => clip?.id === one);
+    await t.press('Shift_L', 'Down');
+    await t.press('Delete');
+    check(!store.get(one) && !store.get(two) && marked() === '', 'Delete removes them');
+    await t.press('Control_L', 'z');
+    check(store.get(one) && store.get(two), 'and one undo brings them back');
+    t.select(({clip}) => clip?.kind === 'image');
+    await t.press('Control_L', 's');
+    t.select(({clip}) => clip?.id === one);
+    await t.press('Control_L', 's');
+    const count = t.calls.length;
+    await t.press('Control_L', 'c');
+    check(t.calls.length === count && popup.isOpen, 'an image and a text are not copied together');
+    await t.press('Escape');
+    check(marked() === '' && popup.isOpen, 'Esc takes the marks away first');
+    await t.press('Escape');
+    check(!popup.isOpen, 'and then closes');
+    store.remove(one, two, three);
 }
 
 async function testFiltersAndNotes(t) {
@@ -1006,7 +1106,7 @@ export function run() {
         const context = await setUp();
         for (const test of [
             testOpening, testAlignment, testListAndSearch, testEmoji, testChoosing, testRealApp,
-            testClipCommands, testFiltersAndNotes, testQuill, testPreview, testManyClips, testSkimming, testSize,
+            testClipCommands, testMarking, testFiltersAndNotes, testQuill, testPreview, testManyClips, testSkimming, testSize,
             testQr, testSettings, testStyles, testIndicator, testDestroying,
         ]) {
             report(test.name);

@@ -119,13 +119,36 @@ window.shelf:backdrop {
     outline-offset: -2px;
 }
 
-.shelf .tile.missing image,
+.shelf .tile.missing image:not(.check),
 .shelf .tile.missing .caption:not(.error) {
     opacity: 0.5;
 }
 
 .shelf .preview {
     border-radius: 6px;
+}
+
+.shelf .check {
+    min-width: 22px;
+    min-height: 22px;
+    -gtk-icon-size: 12px;
+    border-radius: 99px;
+    color: var(--accent-fg-color);
+    background-color: var(--accent-bg-color);
+    opacity: 0;
+    transition: opacity 120ms;
+}
+
+.shelf .tile:selected .check {
+    opacity: 1;
+}
+
+.drag-count {
+    padding: 8px 14px;
+    border-radius: 99px;
+    font-weight: bold;
+    color: var(--accent-fg-color);
+    background-color: var(--accent-bg-color);
 }
 
 .shelf .remove {

@@ -8,7 +8,7 @@
 
 ## Features
 
-**Popup**: one popup at the text cursor (or the mouse pointer when the app does not report one), with All, Clipboard, Quill and Emoji tabs.
+**Popup**: one popup at the text cursor (or the mouse pointer when the app does not report one), with All, Clipboard, Emoji and Quill tabs.
 
 - It opens on All, where typing searches everything. Super+X lists clips first there, Super+. lists Quill and emoji first. Any other tab limits the search to itself.
 - Alt+1 to Alt+9 paste one of the first nine items at once. Rows show their number.
@@ -20,6 +20,9 @@
 - With Blur my Shell installed, the popup takes on its blur for menus, with the user's own pipeline. Text stays readable over any window. A setting turns this off for Satchel.
 - Everything lines up on the same left and right edges, with or without a scroll bar. The popup is only as tall as its content needs.
 - An exact Quill name always ranks first.
+- Left and Right change the tab too, and move along a row of emoji first.
+- Choosing an emoji keeps the popup open, for several in a row. Shift+Enter inserts one and closes.
+- Several clips can be marked, with Shift+Up and Shift+Down, Ctrl+S or Ctrl and a click, and then pasted, copied, removed or put on the paste stack together. Once one is marked, a plain click marks more. Texts are joined, one per line, files are pasted as one list, and images one after the other.
 - Arrows move, Tab changes tab, Enter pastes and copies, Shift+Enter pastes copied files as their paths, Ctrl+P pins, Ctrl+F filters, Ctrl+Home and Ctrl+End go to the first and last item.
 
 **Clipboard**: text, images, files, links, colours and emoji. Pins, tags, reordering, private mode and merged duplicates. Entries marked secret by password managers are skipped.
@@ -58,6 +61,10 @@
 
 **Shelf**: drag files and folders in at the top bar, and drag them out later. Holds links to files, not copies. It always opens in the middle of the top bar, under the clock, on the screen in use. It looks like a part of the bar: in its colour, joined by curves, growing out of it and going back into it. It opens and closes smoothly, and the drop area lights up with an icon as a file comes close.
 
+- With items on it, it opens when the pointer comes near the clock, and closes after the pointer has left. A click on the clock still opens the calendar, and closes the shelf. A setting turns this off.
+- Each click selects one more item, without a key to hold. The selected items, or all when none is selected, are dragged out, pasted into the app behind the shelf, copied or removed together. Ctrl+Enter pastes from the keyboard. A double click opens an item.
+- On a see-through bar it takes the colour of the part that suits its text best, and fades it to grey rather than making it muddy.
+
 **Paste stack**: copy several items, then paste them in order.
 
 **Smart actions**: open links, preview colours, format JSON, change case.
@@ -84,7 +91,7 @@
 | Quill | Add, edit, search and delete entries; export and import |
 | Shortcuts | Edit or clear each shortcut, with a warning when it is already taken |
 | Clipboard | Paste directly or only copy, history size, clip size, auto-clear, private mode, clear history |
-| Shelf and screen text | Open the shelf on drag, text language |
+| Shelf and screen text | Open the shelf on drag, and near the clock when it has items; text language |
 
 - Changes apply at once, without a restart.
 - At least one tab stays on. Turning a tab off also takes it out of the search.

@@ -23,6 +23,26 @@ export class Commands {
 
     // Returns [{label, icon, shortcut, key, run}], without what does not apply.
     getAll() {
+        const {marked} = this._list;
+        return marked.length > 0 ? this._getForMarked(marked) : this._getForItem();
+    }
+
+    _getForMarked(clips) {
+        return listCommands(null, {
+            pastePlain: clips.some(({kind}) => kind === 'files')
+                ? () => this._popup.pasteMarked({plain: true}) : null,
+            copy: () => this._popup.pasteMarked({copyOnly: true}),
+            mark: () => this._list.toggleMark(),
+            addToStack: () => {
+                clips.forEach(clip => this._onStack(clip));
+                this._list.clearMarks();
+                this._footer.setMessage(_('Added to the paste stack'));
+            },
+            remove: () => this.remove(),
+        });
+    }
+
+    _getForItem() {
         const {clip, emoji} = this._list.item ?? {};
         if (!clip && !emoji)
             return [];
@@ -34,6 +54,7 @@ export class Commands {
             // Other clips have no formatting that could be left out.
             pastePlain: when(clip?.kind === 'files', () => this._popup.paste(item, {plain: true})),
             showQr: when(clip?.text && clip.kind !== 'files', () => this._popup.openQr(item)),
+            mark: when(clip, () => this._list.toggleMark()),
             togglePin: when(clip, () => this._store.setPinned(clip.id, !clip.pinned)),
             rename: when(clip, () => this._popup.openName(item)),
             edit: when(clip?.tag && clip.text && clip.text.length <= MAX_EDITABLE,
@@ -51,7 +72,7 @@ export class Commands {
     // The ones that depend on the text, such as opening a link.
     getSmart() {
         const clip = this._list.item?.clip;
-        if (!clip || clip.text.length > MAX_EDITABLE)
+        if (!clip || this._list.marked.length > 0 || clip.text.length > MAX_EDITABLE)
             return [];
         return actionsFor(clip).map(({id, label, icon}) => ({
             label: _(label),
@@ -61,8 +82,13 @@ export class Commands {
     }
 
     remove() {
-        this._store.remove(this._list.item.clip.id);
-        this._footer.setMessage(_('Removed'));
+        const {marked, item} = this._list;
+        const clips = marked.length > 0 ? marked : [item.clip];
+        this._store.remove(...clips.map(({id}) => id));
+        this._list.clearMarks();
+        this._footer.setMessage(clips.length === 1
+            ? _('Removed')
+            : ngettext('Removed %d clip', 'Removed %d clips', clips.length).format(clips.length));
     }
 
     undo() {
@@ -110,6 +136,12 @@ function listCommands(clip, run) {
         shortcut: _('Ctrl+C'),
         key: 'c',
         run: run.copy,
+    }, {
+        label: _('Select or unselect'),
+        icon: 'object-select-symbolic',
+        shortcut: _('Ctrl+S'),
+        key: 's',
+        run: run.mark,
     }, {
         label: _('Show QR code'),
         icon: 'view-grid-symbolic',

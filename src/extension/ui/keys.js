@@ -132,6 +132,10 @@ function findSearchAction({symbol, code, alt, shift}, actions) {
         return actions.remove;
     if (ALT_KEYS.includes(symbol))
         return () => actions.showNumbers(true);
+    if (shift && !alt && symbol === Clutter.KEY_Up)
+        return () => actions.extendMarks(-1);
+    if (shift && !alt && symbol === Clutter.KEY_Down)
+        return () => actions.extendMarks(1);
     if (!alt)
         return null;
 
@@ -161,9 +165,9 @@ function findListAction({symbol, shift}, actions) {
     case Clutter.KEY_Page_Down:
         return shift ? () => actions.scrollPreview(1) : () => actions.moveLines(LINES_PER_PAGE);
     case Clutter.KEY_Left:
-        return shift ? null : () => actions.moveInGrid(-1);
+        return shift ? null : () => actions.moveSideways(-1);
     case Clutter.KEY_Right:
-        return shift ? null : () => actions.moveInGrid(1);
+        return shift ? null : () => actions.moveSideways(1);
     default:
         return null;
     }
