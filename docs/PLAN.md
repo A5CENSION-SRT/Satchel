@@ -29,6 +29,22 @@
 - When a search finds no Quill entry, the list offers "New Quill entry" as its last row.
 - Ctrl+T on a clip names it, which turns it into a Quill entry. Ctrl+E edits an entry.
 
+**Undo**: a deleted clip can be brought back for 5 minutes, with Ctrl+Z in the popup or an Undo button.
+
+- It returns with its pin, name, place and image. Clearing the history can be undone too.
+- After 5 minutes it is deleted from disk for good. Clips still waiting when the session ends are deleted at the next start.
+- The timer runs only while something is waiting to be deleted.
+
+**Filters**: `text:`, `link:`, `email:`, `phone:`, `color:`, `image:`, `file:`, `note:` and `pinned:` at the start of a search show only that kind, and can be combined with search words. A filter button offers the same choices to the mouse.
+
+**Quick note**: type in the search box and press Ctrl+Enter to keep it as a pinned note, found again with `note:`. No separate notes app or window.
+
+**QR code**: shows any text or link as a QR code in the popup, large enough to scan, from the smart actions menu or Ctrl+Q. Made on this computer. Text that is too long for a QR code says so.
+
+**Auto-clear**: deletes unpinned clips after a chosen number of days. Off by default; pinned clips, notes and Quill entries are never touched.
+
+**Quill backup**: export entries to a JSON file and import them again from settings. Importing adds entries, asks before replacing one with the same name, and rejects files it can't read without changing anything.
+
 **Emoji**: offline keyword search, most used first.
 
 **Shelf**: drag files and folders in at the top bar, and drag them out later. Holds links to files, not copies.
@@ -56,9 +72,9 @@
 |---|---|
 | General | Top bar icon, tabs shown and their order |
 | Appearance | Popup width and height, position (text cursor, pointer or centre), style (system, light or dark), row density, keyboard hints; with a reset button |
-| Quill | Add, edit, search and delete entries |
+| Quill | Add, edit, search and delete entries; export and import |
 | Shortcuts | Edit or clear each shortcut, with a warning when it is already taken |
-| Clipboard | History size, clip size, private mode, clear history |
+| Clipboard | History size, clip size, auto-clear, private mode, clear history |
 | Shelf and screen text | Open the shelf on drag, text language |
 
 - Changes apply at once, without a restart.
@@ -86,7 +102,10 @@
 ## Proposed, not confirmed
 
 - Keep pinned items plus the last 100 unpinned items across restarts.
-- Inline maths in the search box.
+
+## Second release, proposed
+
+Colour picker; date and time entries; quick maths and units; joining clips; cleaning tracking codes from links; symbols tab.
 
 ## Not planned
 
@@ -110,6 +129,10 @@ Checked in the real Shell with real key presses and pointer events, not by calli
 - [ ] Every popup key, and the same actions with the mouse
 - [ ] Popup at the text cursor, at the pointer, at screen edges and on a second monitor
 - [ ] Pins, tags, order and images survive a restart
+- [ ] Undo restores everything within 5 minutes; after that the clip and its files are gone from disk
+- [ ] Filters, quick notes and auto-clear, including that auto-clear keeps pinned clips, notes and Quill entries
+- [ ] QR codes decode back to the same text with a separate reader, including emoji and long links
+- [ ] Quill export and import give back the same entries; a damaged file changes nothing
 - [ ] Private mode and secret clips record nothing
 - [ ] Shelf: drag in, drag out, keyboard use, restart, missing files
 - [ ] Text read from the screen

@@ -96,5 +96,10 @@
       <default>true</default>
       <summary>Show keyboard hints at the bottom of the popup</summary>
     </key>
+    <key name="auto-clear-days" type="i">
+      <range min="0" max="365"/>
+      <default>0</default>
+      <summary>Delete unpinned clips after this many days, 0 for never</summary>
+    </key>
   </schema>
 </schemalist>
