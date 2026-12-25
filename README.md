@@ -11,9 +11,9 @@ One popup for your clipboard, saved snippets and emoji, and a shelf for files yo
 - **Text from the screen:** draw a box around any text to copy it.
 - **More:** quick notes, QR codes, a paste stack for filling in forms, and small actions such as formatting JSON.
 
-| Quill and emoji | Shelf |
-|---|---|
-| ![Quill entries above a grid of emoji](docs/images/picker.png) | ![The shelf with six files, below the clock](docs/images/shelf.png) |
+![The shelf with six files, flowing out of the top bar](docs/images/shelf.png)
+
+![Quill entries above a grid of emoji](docs/images/picker.png)
 
 ## Privacy
 

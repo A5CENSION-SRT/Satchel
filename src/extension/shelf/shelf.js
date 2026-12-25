@@ -26,7 +26,7 @@ import {acceptedFormats, addFrom, createProvider} from './transfer.js';
 
 Gio._promisify(Gio.DataInputStream.prototype, 'read_line_async', 'read_line_finish_utf8');
 
-const COLUMNS = 4;
+const COLUMNS = 6;
 
 const shelfDir = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 const extensionDir = GLib.path_get_dirname(shelfDir);
@@ -92,7 +92,7 @@ class Shelf {
     _buildWindow() {
         const box = new Gtk.Box({
             orientation: Gtk.Orientation.VERTICAL,
-            spacing: 8,
+            spacing: 4,
             css_classes: ['items'],
         });
         box.append(this._createHeader());
@@ -119,7 +119,7 @@ class Shelf {
             content: this._shape,
             resizable: false,
             hide_on_close: true,
-            width_request: 484,
+            width_request: 780,
             height_request: 1,
         });
         this._window.add_css_class('shelf');
@@ -197,7 +197,7 @@ class Shelf {
             child: this._grid,
             hscrollbar_policy: Gtk.PolicyType.NEVER,
             propagate_natural_height: true,
-            max_content_height: 270,
+            max_content_height: 236,
         });
     }
 
@@ -216,9 +216,8 @@ class Shelf {
         icon.add_overlay(createImage('arrow'));
 
         const box = new Gtk.Box({
-            orientation: Gtk.Orientation.VERTICAL,
-            spacing: 8,
-            valign: Gtk.Align.CENTER,
+            spacing: 14,
+            halign: Gtk.Align.CENTER,
             hexpand: true,
         });
         box.append(icon);
