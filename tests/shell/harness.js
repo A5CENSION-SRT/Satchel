@@ -69,6 +69,14 @@ export class Input {
             this._keyboard.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.RELEASED);
     }
 
+    // Keys by their place, as Linux key codes.
+    pressCodes(...codes) {
+        for (const code of codes)
+            this._keyboard.notify_key(GLib.get_monotonic_time(), code, Clutter.KeyState.PRESSED);
+        for (const code of codes.reverse())
+            this._keyboard.notify_key(GLib.get_monotonic_time(), code, Clutter.KeyState.RELEASED);
+    }
+
     async type(text) {
         for (const char of text) {
             this.press(Clutter.unicode_to_keysym(char.codePointAt(0)));

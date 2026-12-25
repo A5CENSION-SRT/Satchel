@@ -96,8 +96,7 @@ export function run() {
 
         await press(Clutter.KEY_F1);
         check(clips.length === 1 && clips[0].text === 'rich clip', 'one copy gives one clip');
-        check(mimes() === `${TEXT} text/html`, 'text and HTML are both recorded');
-        check(string(clips[0].formats[1].bytes) === '<b>rich clip</b>', 'HTML content');
+        check(mimes() === TEXT, 'formatting is left out, as it could not be pasted');
         check(clips[0].app !== '', 'the source app is named');
 
         await press(Clutter.KEY_F2);

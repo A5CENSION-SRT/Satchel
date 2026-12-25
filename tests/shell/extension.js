@@ -123,7 +123,31 @@ export function run() {
         const count = satchel._store.clips.length;
         await copy('not recorded');
         check(satchel._store.clips.length === count, 'private mode records nothing');
+        satchel._screenText.capture = () => Promise.resolve('read from the screen');
+        await satchel._copyScreenText();
+        check(satchel._store.clips.length === count &&
+            await clipboardText() === 'read from the screen', 'nor text from the screen');
+        delete satchel._screenText.capture;
         settings.set_boolean('private-mode', false);
+
+        // A chosen action also follows the setting.
+        settings.set_boolean('paste-directly', false);
+        await satchel._applyAction('uppercase', {kind: 'text', text: 'only copied'});
+        check(await clipboardText() === 'ONLY COPIED', 'an action copies its result');
+        settings.set_boolean('paste-directly', true);
+
+        // Ctrl with a letter, on a keyboard with other letters.
+        const sources = new Gio.Settings({schema_id: 'org.gnome.desktop.input-sources'});
+        sources.set_value('sources', new GLib.Variant('a(ss)', [['xkb', 'ru']]));
+        await sleep(700);
+        satchel._popup.open('clipboard', {x: 300, y: 200, width: 1, height: 18});
+        await sleep(200);
+        input.pressCodes(29, 37);
+        await sleep(300);
+        check(satchel._popup._mode === 'actions', 'Ctrl+K works on a Russian keyboard');
+        satchel._popup.close();
+        sources.set_value('sources', new GLib.Variant('a(ss)', [['xkb', 'us']]));
+        await sleep(700);
 
         // Shortcuts can be changed and cleared.
         settings.set_strv('open-clipboard', ['<Super>b']);

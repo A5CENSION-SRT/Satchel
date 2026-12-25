@@ -58,7 +58,7 @@ export default class SatchelExtension extends Extension {
             settings: this._settings,
             onPaste: request => this._run(this._paste({
                 ...request,
-                copyOnly: request.copyOnly || !this._settings.get_boolean('paste-directly'),
+                copyOnly: this._isCopyOnly(request.copyOnly),
             })),
             onAction: (id, clip) => this._run(this._applyAction(id, clip)),
             onStack: clip => this._stack.push(clip.id),
@@ -121,7 +121,10 @@ export default class SatchelExtension extends Extension {
             return;
 
         this._monitor = new ClipboardMonitor({
-            onClip: clip => this._run(this._record(clip)),
+            onClip: clip => this._record(clip).catch(e => {
+                // The message could have a part of what was copied.
+                console.error(`Satchel: a copy could not be saved (${e.name})`);
+            }),
             isPaused: () => this._settings.get_boolean('private-mode'),
             maxBytes: this._settings.get_int('max-clip-size') * 1024 * 1024,
         });
@@ -130,6 +133,11 @@ export default class SatchelExtension extends Extension {
         }, this);
         this._paster = new Paster({monitor: this._monitor});
         this._popup.prepare();
+
+        if (store.isDamaged) {
+            Main.notifyError(_('Satchel'), _('Your saved clips could not be read. ' +
+                'The damaged file is kept for a week in ~/.local/share/satchel.'));
+        }
     }
 
     _togglePopup(first) {
@@ -172,6 +180,11 @@ export default class SatchelExtension extends Extension {
         await this._deliver({text: clip.text, formats, plain}, copyOnly);
     }
 
+    // Whether a chosen item is only copied, because of the key or the setting.
+    _isCopyOnly(asked) {
+        return asked || !this._settings.get_boolean('paste-directly');
+    }
+
     // Pastes into the focused app, or only copies when asked to or when there is
     // nothing to paste into.
     async _deliver(content, copyOnly = false) {
@@ -201,7 +214,7 @@ export default class SatchelExtension extends Extension {
         if (result?.uri)
             Gio.AppInfo.launch_default_for_uri(result.uri, global.create_app_launch_context(0, -1));
         else if (result)
-            await this._deliver({text: result.text}, result.copyOnly);
+            await this._deliver({text: result.text}, this._isCopyOnly(result.copyOnly));
     }
 
     async _copyScreenText() {
@@ -212,7 +225,8 @@ export default class SatchelExtension extends Extension {
             Main.notify(_('Satchel'), _('No text found in that area'));
             return;
         }
-        await this._store.add({text, formats: []});
+        if (!this._settings.get_boolean('private-mode'))
+            await this._store.add({text, formats: []});
         await this._deliver({text}, true);
     }
 }

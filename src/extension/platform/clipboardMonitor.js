@@ -6,6 +6,8 @@ import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
+import {pathOf} from '../lib/content.js';
+
 Gio._promisify(Meta.Selection.prototype, 'transfer_async', 'transfer_finish');
 
 const CLIPBOARD = Meta.SelectionType.SELECTION_CLIPBOARD;
@@ -14,7 +16,6 @@ const CLIPBOARD = Meta.SelectionType.SELECTION_CLIPBOARD;
 // stores text once, under the first name.
 const TEXT_MIMES = ['text/plain;charset=utf-8', 'UTF8_STRING', 'text/plain', 'TEXT', 'STRING'];
 const READABLE_TEXT_MIMES = TEXT_MIMES.slice(0, 3);
-const RICH_TEXT_MIMES = ['text/html', 'text/rtf', 'application/rtf'];
 const IMAGE_MIMES = [
     'image/png', 'image/jpeg', 'image/webp', 'image/gif',
     'image/bmp', 'image/tiff', 'image/svg+xml',
@@ -83,7 +84,7 @@ function asCopied({mime, bytes}) {
 function pathsFromUriList(bytes) {
     const paths = decode(bytes).split(/\r?\n/)
         .filter(line => line && !line.startsWith('#'))
-        .map(uri => Gio.File.new_for_uri(uri).get_path());
+        .map(pathOf);
     return paths.length > 0 && paths.every(path => path) ? paths.join('\n') : null;
 }
 
@@ -167,7 +168,6 @@ export class ClipboardMonitor {
         const wanted = [
             textMime,
             ...FILE_MIMES.filter(mime => mimes.includes(mime)),
-            ...RICH_TEXT_MIMES.filter(mime => mimes.includes(mime)),
             pick(IMAGE_MIMES),
         ].filter(mime => mime);
 

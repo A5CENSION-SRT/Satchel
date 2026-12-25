@@ -78,6 +78,10 @@ async function openWindow() {
     return dialog;
 }
 
+// Satchel answers only the process that has this name.
+await new Promise(resolve => Gio.bus_own_name(Gio.BusType.SESSION, 'org.gnome.Shell.Extensions',
+    Gio.BusNameOwnerFlags.NONE, null, resolve, null));
+
 // The row for Blur my Shell only shows up when that is turned on.
 const shell = new Gio.Settings({schema_id: 'org.gnome.shell'});
 const first = await openWindow();
@@ -92,6 +96,12 @@ const {SERVICE_PATH, SERVICE_XML} =
     await import(extensionManager.lookup(uuid).dir.get_child('service.js').get_uri());
 const service = Gio.DBusProxy.makeProxyWrapper(SERVICE_XML)(
     Gio.DBus.session, 'org.gnome.Shell', SERVICE_PATH);
+
+const stranger = Gio.Subprocess.new(['gdbus', 'call', '--session', '--dest', 'org.gnome.Shell',
+    '--object-path', SERVICE_PATH, '--method', 'org.gnome.Shell.Extensions.Satchel.ListQuills'],
+Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE);
+equal(stranger.communicate_utf8(null, null)[1].includes('AccessDenied'), true,
+    'another app is refused');
 
 const toasts = [];
 window.add_toast = toast => toasts.push(toast.title);
