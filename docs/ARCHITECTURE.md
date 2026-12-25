@@ -51,7 +51,7 @@ Uses Gio and GLib only. All I/O is async.
 - `async load()`; a missing file is an empty store. A corrupt index is renamed to `clips.json.broken`, never deleted.
 - `clips` — array in display order: pinned first (manual order), then unpinned (newest first).
 - `async add({text, formats: [{mime, bytes}], app})` -> clip. `bytes` is `GLib.Bytes`. Equal content moves to the top and keeps its pin and tag. `kind` is worked out here via `detectKind`.
-- `async addQuill(tag, text)` -> clip, pinned and tagged.
+- `async addQuill(tag, text)` -> clip, pinned and tagged. Names are unique, ignoring case, accents and spaces around them: when the name is taken, that entry gets the new text. `quillNamed(tag)` -> clip or null, so that callers can ask first.
 - `remove(id)`, `setPinned(id, pinned)`, `setTag(id, tag)` (a tag pins the clip; unpinning clears the tag), `setText(id, text)`, `move(id, delta)` (within its pinned/unpinned group), `touch(id)` (used now; unpinned go to the top), `clearUnpinned()`, `setHistoryLimit(n)`, `get(id)`
 - `async addNote(text)` -> clip, pinned, with `note` set.
 - `remove(id)` and `clearUnpinned()` can be undone for 5 minutes: `canUndo`, and `undo()` -> ids of the clips that came back, with pin, tag, place and files. Each removal is one step, newest first. After that, and in `destroy()`, the files are deleted. A clip dropped by the history limit or by auto-clear can't be brought back.

@@ -13,6 +13,7 @@
 - It opens on All, where typing searches everything. Super+X lists clips first there, Super+. lists Quill and emoji first. Any other tab limits the search to itself.
 - Alt+1 to Alt+9 paste one of the first nine items at once. Rows show their number.
 - The letters that match the search are highlighted.
+- With "Paste directly" turned off in settings, choosing an item only copies it.
 - Choosing an item closes the popup and pastes at the text cursor straight away. Without a place to paste, the item is copied and a brief "Copied" says so, as it does for Ctrl+C.
 - Everything lines up on the same left and right edges, with or without a scroll bar. The popup is only as tall as its content needs.
 - An exact Quill name always ranks first.
@@ -29,7 +30,7 @@
 **Quill**: saved values found by name. A pinned clip with a tag is a Quill entry.
 
 - An empty Quill tab suggests common entries to fill in: address, email and phone number.
-- New entries can be made inside the popup without the mouse: Ctrl+N opens a name and value form, Enter saves, Esc cancels. Text already typed in the search box becomes the name.
+- New entries can be made inside the popup without the mouse: Ctrl+N opens a name and value form, Enter saves, Esc cancels. Text already typed in the search box becomes the name. Names are unique: a name that is taken is pointed out, and Enter again replaces that entry.
 - When a search finds no Quill entry, the list offers "New Quill entry" as its last row.
 - Ctrl+T on a clip names it, which turns it into a Quill entry. Ctrl+E edits an entry.
 
@@ -78,7 +79,7 @@
 | Appearance | Popup width and height, position (text cursor, pointer or centre), style (system, light or dark), row density, keyboard hints, preview; with a reset button |
 | Quill | Add, edit, search and delete entries; export and import |
 | Shortcuts | Edit or clear each shortcut, with a warning when it is already taken |
-| Clipboard | History size, clip size, auto-clear, private mode, clear history |
+| Clipboard | Paste directly or only copy, history size, clip size, auto-clear, private mode, clear history |
 | Shelf and screen text | Open the shelf on drag, text language |
 
 - Changes apply at once, without a restart.

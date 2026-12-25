@@ -61,10 +61,6 @@
       <default>{}</default>
       <summary>How much each emoji is used, with recent use counting more</summary>
     </key>
-    <key name="recent-emoji" type="as">
-      <default>[]</default>
-      <summary>Most recently used emoji, newest first</summary>
-    </key>
     <key name="show-indicator" type="b">
       <default>true</default>
       <summary>Show the top bar icon</summary>
@@ -108,6 +104,10 @@
     <key name="show-preview" type="b">
       <default>true</default>
       <summary>Show a preview of the selected clip beside the popup</summary>
+    </key>
+    <key name="paste-directly" type="b">
+      <default>true</default>
+      <summary>Paste a chosen item right away, not only copy it</summary>
     </key>
   </schema>
 </schemalist>
