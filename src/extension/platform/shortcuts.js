@@ -56,14 +56,19 @@ export class Shortcuts {
 
         for (const name of Object.keys(handlers)) {
             this._bind(name);
-            settings.connectObject(`changed::${name}`, () => this._bind(name), this);
+            settings.connectObject(`changed::${name}`, () => {
+                this._bind(name);
+                this._shareWithIBus([...this._bound]);
+            }, this);
         }
+        this._shareWithIBus([...this._bound]);
         this._checkUnset();
     }
 
     destroy() {
         this._settings.disconnectObject(this);
         this._bound.forEach(name => Main.wm.removeKeybinding(name));
+        this._shareWithIBus([]);
         this._notifications.forEach(notification => notification.destroy());
     }
 
@@ -80,7 +85,6 @@ export class Shortcuts {
             this._bound.add(name);
         }
         wanted.filter(keys => !free.includes(keys)).forEach(keys => this._tellTaken(keys));
-        this._checkIBus(free);
     }
 
     _tellTaken(keys) {
@@ -90,20 +94,35 @@ export class Shortcuts {
             _('Settings'), this._openPrefs);
     }
 
-    // IBus opens its emoji picker with Super+. and Super+; while a text field
-    // has the focus, before the Shell sees the keys.
-    _checkIBus(wanted) {
-        const own = wanted.map(parse);
-        const clashing = this._ibusSettings?.get_strv('hotkey')
-            .filter(keys => own.includes(parse(keys))) ?? [];
+    // IBus opens its emoji picker with Super+. and Super+; while a text field has
+    // the focus, before the Shell sees the keys. Satchel takes those it uses, and
+    // notes them in its own settings, to give them back even after a crash.
+    _shareWithIBus(names) {
+        if (!this._ibusSettings)
+            return;
+        const own = names.flatMap(name => this._settings.get_strv(name)).map(parse);
+        const isOwn = keys => own.includes(parse(keys));
+        const hotkeys = this._ibusSettings.get_strv('hotkey');
+        const taken = this._settings.get_strv('ibus-keys');
+        const clashing = hotkeys.filter(isOwn);
+        const returned = taken.filter(keys => !isOwn(keys));
+        if (clashing.length === 0 && returned.length === 0)
+            return;
+
+        this._settings.set_strv('ibus-keys',
+            [...new Set([...taken.filter(isOwn), ...clashing])]);
+        const left = [...new Set([...hotkeys.filter(keys => !isOwn(keys)), ...returned])];
+        const original = this._ibusSettings.get_default_value('hotkey').deepUnpack();
+        if (left.length === original.length && left.every(keys => original.includes(keys)))
+            this._ibusSettings.reset('hotkey');
+        else
+            this._ibusSettings.set_strv('hotkey', left);
+
         for (const keys of clashing) {
             this._tell(`ibus ${keys}`,
-                _('%s opens another emoji picker').replace('%s', getLabel(keys)),
-                _('While you type, IBus uses these keys and Satchel does not get them.'),
-                _('Use for Satchel'), () => {
-                    this._ibusSettings.set_strv('hotkey', this._ibusSettings.get_strv('hotkey')
-                        .filter(other => parse(other) !== parse(keys)));
-                });
+                _('%s now belongs to Satchel').replace('%s', getLabel(keys)),
+                _('It used to open the emoji picker of IBus, which gets it back when you change the shortcut or turn Satchel off.'),
+                _('Settings'), this._openPrefs);
         }
     }
 

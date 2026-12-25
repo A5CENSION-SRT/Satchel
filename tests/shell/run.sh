@@ -52,10 +52,6 @@ welcome-dialog-last-shown-version='999'
 # Its daemon would outlive the session, and scans the local network.
 [org/gnome/system/wsdd]
 display-mode='disabled'
-
-# IBus takes Super+. for its own emoji picker while a text field has focus.
-[desktop/ibus/panel/emoji]
-hotkey=@as []
 EOF
 
 # The log is on disk, not in a pipe that a left-over service could keep open.

@@ -371,7 +371,6 @@ async function testShortcuts() {
     equal(status(dialog), 'Super+F9 is already taken: Show or hide the shelf', 'own shortcut');
     await press('Super_L l');
     equal(status(dialog).startsWith('Super+L is already taken'), true, 'system shortcut');
-    equal(get(dialog, Gtk.Button, {label: 'Take the Keys from IBus'}).visible, false, 'no button');
     await press('Escape');
     await dialogClosed();
     equal(settings.get_strv('open-clipboard'), ['<Super>x'], 'Esc changes nothing');
@@ -382,18 +381,10 @@ async function testShortcuts() {
         settings.set_strv('open-picker', []);
         dialog = await capture('Open Quill and emoji');
         await press('Super_L period');
-        equal(status(dialog), 'Super+. is already taken: Emoji picker of IBus', 'IBus');
-        const button = get(dialog, Gtk.Button, {label: 'Take the Keys from IBus'});
-        const view = get(dialog, Adw.ToolbarView);
-        const [, {origin, size}] = button.compute_bounds(view);
-        equal(size.height > 0 && origin.y + size.height < view.get_height(), true,
-            'the whole button is in view');
-        equal([ibus.get_strv(IBUS_KEY).length, settings.get_strv('open-picker')], [2, []],
-            'nothing changes without a click');
-        await press('Return');
         await dialogClosed();
+        await sleep(300);
         equal([ibus.get_strv(IBUS_KEY), settings.get_strv('open-picker')],
-            [['<Super>semicolon'], ['<Super>period']], 'the button frees only these keys');
+            [['<Super>semicolon'], ['<Super>period']], 'Satchel takes these keys from IBus');
     }
 
     dialog = await capture('Show or hide the shelf');

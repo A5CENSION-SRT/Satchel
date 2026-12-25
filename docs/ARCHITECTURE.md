@@ -119,7 +119,7 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 
 ### platform/shortcuts.js — `export class Shortcuts`
 - `new Shortcuts({settings, openPrefs, handlers})`, `handlers` being an object from settings key to function. Binds them, follows changes to the settings, and tells the user once when a shortcut is already taken.
-- When IBus holds the keys, the notification has a button that frees them; nothing outside Satchel's settings changes without that click.
+- Keys that IBus uses for its emoji picker are taken from it, noted in `ibus-keys` and given back when the shortcut changes or Satchel is turned off.
 
 ### platform/shelfController.js — `export class ShelfController`
 - `new ShelfController({extensionPath, settings, idleTime})`, `idleTime` being the ms after which the hidden helper quits, 5 minutes by default; `toggle()`, `show()`, `hide()`.

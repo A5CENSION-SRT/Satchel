@@ -20,6 +20,7 @@ function createSettings() {
         <schema id="${SCHEMA}" path="/org/example/shortcuts/">
             <key name="first" type="as"><default>[]</default></key>
             <key name="second" type="as"><default>[]</default></key>
+            <key name="ibus-keys" type="as"><default>[]</default></key>
         </schema></schemalist>`);
     GLib.spawn_command_line_sync(`glib-compile-schemas ${dir}`);
     const source = Gio.SettingsSchemaSource.new_from_directory(dir, null, false);
@@ -95,19 +96,23 @@ export function run() {
         window.activate(global.get_current_time());
         await waitFor(() => Main.inputMethod.currentFocus, 'text focus');
         await sleep(1000);
+        const hotkeys = () => ibus.get_strv('hotkey').sort().join();
         settings.set_strv('second', ['<Super>period']);
-        await press(SUPER, Clutter.KEY_period);
-        check(takeHits() === '', 'IBus takes the keys');
-        await press(Clutter.KEY_Escape);
+        check(hotkeys() === '<Super>semicolon', 'only the keys in use are taken from IBus');
         check(messages.length === 4 && messages[3].title.startsWith('Super+.'), 'the user is told');
-        messages[3].actions[0].activate();
-        check(ibus.get_strv('hotkey').join() === '<Super>semicolon', 'the button frees only these keys');
         await sleep(1000);
         await press(SUPER, Clutter.KEY_period);
-        check(takeHits() === 'second', 'and they work at once');
+        check(takeHits() === 'second', 'they work while a text field has the focus');
 
         settings.set_strv('second', ['<Super>semicolon']);
-        check(messages.length === 5, 'other keys of IBus are reported too');
+        check(hotkeys() === '<Super>period', 'IBus gets keys back that are not used any more');
+        shortcuts.destroy();
+        check(hotkeys() === '<Super>period,<Super>semicolon' && !ibus.get_user_value('hotkey'),
+            'destroy() leaves the settings of IBus as they were');
+        shortcuts = create();
+        check(hotkeys() === '<Super>period', 'and they are taken again the next time');
+        check(messages.length === 5, 'which is told only once');
+
         shortcuts.destroy();
         check(Main.messageTray.getSources().every(source => source.count === 0),
             'destroy() removes the messages');

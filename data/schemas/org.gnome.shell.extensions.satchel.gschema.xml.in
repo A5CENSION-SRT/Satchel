@@ -113,5 +113,9 @@
       <default>true</default>
       <summary>Let Blur my Shell blur the popup</summary>
     </key>
+    <key name="ibus-keys" type="as">
+      <default>[]</default>
+      <summary>Keys taken from the emoji picker of IBus, to be given back</summary>
+    </key>
   </schema>
 </schemalist>

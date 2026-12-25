@@ -41,9 +41,6 @@ const SYSTEM_SHORTCUT_SCHEMAS = [
     'org.gnome.shell.keybindings',
 ];
 
-// IBus takes these keys for its own emoji picker while a text field has focus.
-const IBUS_EMOJI_SCHEMA = 'org.freedesktop.ibus.panel.emoji';
-const IBUS_EMOJI_KEY = 'hotkey';
 
 export default class SatchelPreferences extends ExtensionPreferences {
     async fillPreferencesWindow(window) {
@@ -582,17 +579,10 @@ function shortcutsPage(window, settings) {
 }
 
 function captureShortcut(window, settings, key, titles) {
-    const freeKeys = new Gtk.Button({
-        label: _('Take the Keys from IBus'),
-        halign: Gtk.Align.CENTER,
-        css_classes: ['pill', 'suggested-action'],
-        visible: false,
-    });
     const status = new Adw.StatusPage({
         icon_name: 'preferences-desktop-keyboard-shortcuts-symbolic',
         title: _('Press the New Shortcut'),
         description: _('Esc cancels, Backspace removes the shortcut'),
-        child: freeKeys,
         css_classes: ['compact'],
     });
     const toolbarView = new Adw.ToolbarView({content: status});
@@ -600,19 +590,8 @@ function captureShortcut(window, settings, key, titles) {
     const dialog = new Adw.Dialog({
         title: titles[key],
         content_width: 420,
-        // Leaves room for the button, since a dialog does not grow with its content.
-        content_height: 360,
+        content_height: 300,
         child: toolbarView,
-    });
-
-    let pressed = null;
-    const save = () => {
-        settings.set_strv(key, [Gtk.accelerator_name(...pressed)]);
-        dialog.close();
-    };
-    freeKeys.connect('clicked', () => {
-        freeIbusKeys(...pressed);
-        save();
     });
 
     const keys = new Gtk.EventControllerKey({
@@ -637,23 +616,18 @@ function captureShortcut(window, settings, key, titles) {
         const hasModifier = (modifiers & ~Gdk.ModifierType.SHIFT_MASK) !== 0;
         // Also ignores modifier keys pressed on their own.
         if (!found || !Gtk.accelerator_valid(plainKey, modifiers) ||
-            !(hasModifier || isFunctionKey)) {
-            // The button has to work from the keyboard.
-            return freeKeys.visible ? Gdk.EVENT_PROPAGATE : Gdk.EVENT_STOP;
-        }
+            !(hasModifier || isFunctionKey))
+            return Gdk.EVENT_STOP;
 
-        pressed = [plainKey, modifiers];
-        const user = shortcutUser(settings, key, titles, ...pressed);
-        freeKeys.visible = !user &&
-            ibusHotkeys().some(hotkey => isSameShortcut(hotkey, ...pressed));
-        if (user || freeKeys.visible) {
+        const user = shortcutUser(settings, key, titles, plainKey, modifiers);
+        if (user) {
             // Translators: a shortcut such as "Super+V", then what it does.
             status.description = GLib.markup_escape_text(_('%s is already taken: %s').format(
-                Gtk.accelerator_get_label(...pressed), user ?? _('Emoji picker of IBus')), -1);
-            freeKeys.grab_focus();
+                Gtk.accelerator_get_label(plainKey, modifiers), user), -1);
             return Gdk.EVENT_STOP;
         }
-        save();
+        settings.set_strv(key, [Gtk.accelerator_name(plainKey, modifiers)]);
+        dialog.close();
         return Gdk.EVENT_STOP;
     });
     dialog.add_controller(keys);
@@ -670,22 +644,7 @@ function isSameShortcut(accelerator, keyval, modifiers) {
     return otherKey === keyval && otherModifiers === modifiers;
 }
 
-// Null when IBus, or its emoji picker, is not installed.
-function ibusSettings() {
-    const schema = Gio.SettingsSchemaSource.get_default().lookup(IBUS_EMOJI_SCHEMA, true);
-    return schema?.has_key(IBUS_EMOJI_KEY) ? new Gio.Settings({settings_schema: schema}) : null;
-}
-
-function ibusHotkeys() {
-    return ibusSettings()?.get_strv(IBUS_EMOJI_KEY) ?? [];
-}
-
-function freeIbusKeys(keyval, modifiers) {
-    ibusSettings().set_strv(IBUS_EMOJI_KEY,
-        ibusHotkeys().filter(hotkey => !isSameShortcut(hotkey, keyval, modifiers)));
-}
-
-// What an accelerator already does, or null when it is free. IBus is not included.
+// What an accelerator already does, or null when it is free.
 function shortcutUser(settings, ownKey, titles, keyval, modifiers) {
     const isSame = accelerator => isSameShortcut(accelerator, keyval, modifiers);
 
