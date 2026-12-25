@@ -537,7 +537,7 @@ function shortcutsPage(window, settings) {
     };
     const page = new Adw.PreferencesPage({
         title: _('Shortcuts'),
-        icon_name: 'preferences-desktop-keyboard-shortcuts-symbolic',
+        icon_name: 'input-keyboard-symbolic',
         banner: new Adw.Banner({
             title: _('No shortcuts are set. Choose at least one to open Satchel from the keyboard.'),
         }),
@@ -580,7 +580,7 @@ function shortcutsPage(window, settings) {
 
 function captureShortcut(window, settings, key, titles) {
     const status = new Adw.StatusPage({
-        icon_name: 'preferences-desktop-keyboard-shortcuts-symbolic',
+        icon_name: 'input-keyboard-symbolic',
         title: _('Press the New Shortcut'),
         description: _('Esc cancels, Backspace removes the shortcut'),
         css_classes: ['compact'],

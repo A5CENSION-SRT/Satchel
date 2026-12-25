@@ -132,23 +132,24 @@ A list of excluded apps (copies marked secret by password managers are still ski
 
 Checked in the real Shell with real key presses and pointer events, not by calling functions:
 
-- [ ] Each of the five shortcuts does its job, still works after being changed in settings, and stops when cleared
-- [ ] Text, links, email addresses, phone numbers, colours, images and files are recorded, labelled and pasted back intact
-- [ ] Pasting into a GTK app, a browser and a terminal
-- [ ] Every popup key, and the same actions with the mouse
-- [ ] Popup at the text cursor, at the pointer, at screen edges and on a second monitor
-- [ ] Pins, tags, order and images survive a restart
-- [ ] Undo restores everything within 5 minutes; after that the clip and its files are gone from disk
-- [ ] Filters, quick notes and auto-clear, including that auto-clear keeps pinned clips, notes and Quill entries
-- [ ] QR codes decode back to the same text with a separate reader, including emoji and long links
-- [ ] Quill export and import give back the same entries; a damaged file changes nothing
-- [ ] Private mode and secret clips record nothing
-- [ ] Shelf: drag in, drag out, keyboard use, restart, missing files
-- [ ] Text read from the screen
-- [ ] Every setting takes effect at once
-- [ ] Works with the shelf helper broken and with Tesseract missing
-- [ ] Turning Satchel off and on ten times leaves nothing behind and logs nothing
-- [ ] Popup opens in under 50 ms; idle CPU use about zero
+- [x] Each of the five shortcuts does its job, still works after being changed in settings, and stops when cleared
+- [x] Text, links, email addresses, phone numbers, colours, images and files are recorded, labelled and pasted back intact
+- [x] Pasting into a GTK app, a browser and a terminal
+- [x] Every popup key, and the same actions with the mouse
+- [x] Popup at the text cursor, at the pointer, at screen edges and on a second monitor
+- [x] Pins, tags, order and images survive a restart
+- [x] Undo restores everything within 5 minutes; after that the clip and its files are gone from disk
+- [x] Filters, quick notes and auto-clear, including that auto-clear keeps pinned clips, notes and Quill entries
+- [ ] QR codes scan with a phone. They were compared with what GNOME's library makes, module by module
+- [x] Quill export and import give back the same entries; a damaged file changes nothing
+- [x] Private mode and secret clips record nothing
+- [x] Shelf: drag in, drag out, keyboard use, restart, missing files
+- [x] Text read from the screen
+- [x] Every setting takes effect at once
+- [x] Works with the shelf helper broken and with Tesseract missing
+- [x] Turning Satchel off and on ten times leaves nothing behind and logs nothing
+- [x] Popup opens in under 50 ms; idle CPU use about zero
+- [ ] A week of daily use on a real desktop, with other extensions and the screen lock
 
 ## Publishing
 
