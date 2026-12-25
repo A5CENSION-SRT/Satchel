@@ -15,6 +15,8 @@
 - The letters that match the search are highlighted.
 - With "Paste directly" turned off in settings, choosing an item only copies it.
 - Choosing an item closes the popup and pastes at the text cursor straight away. Without a place to paste, the item is copied and a brief "Copied" says so, as it does for Ctrl+C.
+- Ctrl++ and Ctrl+- make the popup bigger and smaller, Ctrl+0 restores the default size, and Ctrl with the mouse wheel does the same. The size is remembered.
+- Changes of size, tab and selection are animated softly, in 150 ms at most, and never delay typing or pasting. With animations turned off in the system, everything changes at once.
 - Everything lines up on the same left and right edges, with or without a scroll bar. The popup is only as tall as its content needs.
 - An exact Quill name always ranks first.
 - Arrows move, Tab changes tab, Enter pastes and copies, Shift+Enter pastes as plain text, Ctrl+P pins.
