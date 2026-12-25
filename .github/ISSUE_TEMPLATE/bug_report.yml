@@ -1,0 +1,39 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove private text from anything you paste here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Copy an image in Firefox
+        2. Press Super+X
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Satchel, GNOME Shell and distribution versions
+      placeholder: Satchel 0.1.0, GNOME Shell 50.1, Ubuntu 26.04
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App you were copying from or pasting into
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "Output of: journalctl --user -b -g satchel"
+      render: text

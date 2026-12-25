@@ -19,6 +19,10 @@ meson compile -C build
 For extensions.gnome.org, which forbids default clipboard shortcuts, add
 `-Ddefault_shortcuts=false` to the setup command.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).

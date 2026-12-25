@@ -63,6 +63,8 @@
 - A README with real screenshots.
 - Automated unit and headless Shell tests.
 - No Satchel warnings in the Shell log.
+- A changelog, contributing guide, security policy, and issue and pull request templates.
+- Code that meets the standards in `CONTRIBUTING.md`, checked in a review before each release.
 
 ## Shortcuts
 
