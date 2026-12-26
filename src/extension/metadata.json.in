@@ -1,7 +1,7 @@
 {
   "uuid": "@uuid@",
   "name": "Satchel",
-  "description": "Clipboard history, saved snippets, emoji and a drag-and-drop shelf. Satchel reads and writes the clipboard, and keeps its history on this computer only.",
+  "description": "Everything you copy, save or set aside, in one place. Satchel keeps your clipboard history, reusable snippets and emoji a shortcut away, and holds files on a drag-and-drop shelf under the clock. It reads and writes the clipboard to do this, and your history never leaves your computer.",
   "shell-version": ["50"],
   "url": "https://github.com/A5CENSION-SRT/Satchel",
   "settings-schema": "@schema_id@",
