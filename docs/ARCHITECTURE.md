@@ -162,11 +162,15 @@ Uses Gio, GLib and GdkPixbuf (for image sizes) only. All I/O is async.
 - Shows the tray centred under the top bar when a client drag comes near it anywhere along its width, or when `clockArea.js` tells that the pointer is at the clock. Neither gives it the focus. The helper starts a few seconds after login, and is restarted at most once if it crashes.
 - `glass.js` adds a layer below the contents of the window for Blur my Shell, which looks for the class `bms-popup-blur-target` in windows as well.
 - The keyboard belongs to the app behind the tray, so the helper asks the Shell whether Shift or Ctrl is down, and a click waits for the answer.
+- The helper asks for the keyboard with a `keyboard` event, to answer a question, write a note or read the clipboard, and gives it back after.
 
 ### shelf/shelf.js
 - Notes are kept as `satchel-note:ID`, see `lib/noteUri.js`; their texts come from Satchel and are not saved here.
 - `trayShape.js` draws the outline. The controller sends the bar's colour with each `show`. When the bar is see-through, it is the darkest of a few places on the screen, or the lightest under dark text.
 - GTK 4 GJS program (`gjs -m`). Reads commands and writes events as JSON lines on stdin/stdout. Holds links to files, and saves dropped images that have no file in `~/.local/share/satchel/shelf/`. Contents survive a restart, in `shelf.json`. Items leave the shelf as copies; originals are never moved. To paste, it only names the items: a window without the focus can't use the clipboard, so the Shell does that.
+
+### shelf/noteEditor.js — `export class NoteEditor`
+- `new NoteEditor({_, onSave, onCancel})`; `widget`, `text`, `isBlank`, `focus()`, `paste()`, `clear()`.
 
 ### service.js — `export class Service`
 - `new Service({store})` exports D-Bus object `/org/gnome/Shell/Extensions/Satchel`, interface `org.gnome.Shell.Extensions.Satchel`, on the Shell's connection, so `prefs.js` can manage Quill entries without touching the files: `ListQuills() -> a(sss)` (id, tag, text), `AddQuill(ss) -> s`, `UpdateQuill(sss)`, `RemoveQuill(s)`, `ClearHistory()`, signal `Changed`. It answers only the owner of `org.gnome.Shell.Extensions`, the process that shows extension settings.

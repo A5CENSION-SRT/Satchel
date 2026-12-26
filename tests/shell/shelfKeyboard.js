@@ -26,7 +26,9 @@ export function run() {
         const settings = createSettings({'shelf-on-hover': false});
         const pasted = [];
         const onPaste = uris => pasted.push(uris);
-        let shelf = new ShelfController({extensionPath, settings, onPaste});
+        const notes = [];
+        const onNote = text => notes.push(text);
+        let shelf = new ShelfController({extensionPath, settings, onPaste, onNote});
         const close = async () => {
             shelf.hide();
             await waitFor(() => !tray(), 'the tray to close');
@@ -35,7 +37,7 @@ export function run() {
             shelf.destroy();
             await waitFor(() => !tray(), 'the tray to close');
             writeList(uris);
-            shelf = new ShelfController({extensionPath, settings, onPaste});
+            shelf = new ShelfController({extensionPath, settings, onPaste, onNote});
             shelf.toggle();
             await waitFor(trayShown, 'the tray');
             await sleep(300);
@@ -157,6 +159,86 @@ export function run() {
         await press('Escape');
         check(target.has_focus(), 'Esc gives the focus back at once');
         await waitFor(() => !tray(), 'the tray to close');
+
+        // Notes and the clipboard, without dragging anything.
+        const copyText = text => copy('text/plain;charset=utf-8', new TextEncoder().encode(text));
+        const saveNote = async () => {
+            const before = notes.length;
+            await press('Control_L', 'Return');
+            await waitFor(() => notes.length > before, 'a note');
+            return notes.at(-1);
+        };
+        await restart([]);
+        await screenshot('empty');
+        await press('Control_L', 'n');
+        await press('h');
+        await press('i');
+        await screenshot('note');
+        check(await saveNote() === 'hi', 'Ctrl+N writes a note, which Ctrl+Enter saves');
+        await press('Control_L', 'n');
+        await press('Control_L', 'Return');
+        await press('x');
+        await press('Escape');
+        await press('Control_L', 'n');
+        await press('Control_L', 'Return');
+        check(tray() && notes.length === 1, 'an empty note is not saved, and Esc discards one');
+        copyText('pasted into a note');
+        await press('Control_L', 'v');
+        await sleep(200);
+        check(await saveNote() === 'pasted into a note' && count() === 0,
+            'Ctrl+V pastes into the note');
+        await press('Control_L', 'n');
+        await press('d');
+        await close();
+        shelf.toggle();
+        await waitFor(trayShown, 'the tray');
+        await sleep(300);
+        await press('Control_L', 'n');
+        check(await saveNote() === 'd', 'closing the shelf keeps what was typed');
+
+        // The buttons, while the app has the keyboard. Their places are from the
+        // middle of an empty tray.
+        const NEW_NOTE = 51;
+        const PASTE_FROM_CLIPBOARD = 235;
+        const clickButton = async fromMiddle => {
+            target.activate(global.get_current_time());
+            await waitFor(() => target.has_focus(), 'the app to have the keyboard');
+            const frame = tray().meta_window.get_frame_rect();
+            await moveTo(frame.x + frame.width / 2 + fromMiddle, frame.y + frame.height / 2);
+            input.button(true);
+            await sleep(50);
+            input.button(false);
+        };
+        notes.length = 0;
+        copyText('copied words');
+        await clickButton(PASTE_FROM_CLIPBOARD);
+        await waitFor(() => notes.length === 1, 'the clipboard');
+        check(notes[0] === 'copied words', 'a button adds the clipboard');
+        copy('x-kde-passwordManagerHint', new TextEncoder().encode('secret'));
+        await clickButton(PASTE_FROM_CLIPBOARD);
+        await sleep(400);
+        check(notes.length === 1 && count() === 0, 'a password is not kept');
+        await sleep(2500); // The message about it covers the buttons.
+        await clickButton(NEW_NOTE);
+        await waitFor(() => tray().meta_window.has_focus(), 'the keyboard for a note');
+        await press('z');
+        check(await saveNote() === 'z', 'a button starts a note');
+        await close();
+
+        // Opened with the pointer, the shelf only borrows the keyboard.
+        settings.values['shelf-on-hover'] = true;
+        target.activate(global.get_current_time());
+        await waitFor(() => target.has_focus(), 'the app to have the keyboard');
+        shelf._onClockPushed();
+        await waitFor(trayShown, 'the tray');
+        await sleep(300);
+        copyText('borrowed');
+        await clickButton(PASTE_FROM_CLIPBOARD);
+        await waitFor(() => notes.at(-1) === 'borrowed', 'the clipboard');
+        await waitFor(() => target.has_focus(), 'the keyboard to go back');
+        check(true, 'and gives it back to the app');
+        settings.values['shelf-on-hover'] = false;
+        await close();
 
         // The shortcut, pressed while something is dragged.
         await drag(0);

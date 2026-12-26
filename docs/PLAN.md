@@ -69,6 +69,7 @@
 
 - It opens at the clock like a dock: when the pointer rests there for a moment, or at once when it pushes against the edge above. It closes shortly after the pointer has left. A click on the clock still opens the calendar, and closes the shelf. Settings change both delays or turn this off.
 - A text that is dropped becomes a quick note in Satchel, and stands on the shelf as one. It is the same note: deleted in Satchel, it leaves the shelf. Taken off the shelf, it stays in Satchel. A double click shows it in the popup.
+- A quick note can be written on the shelf, and the clipboard added to it, with buttons or Ctrl+N and Ctrl+V. What a password manager marked as secret is refused.
 - Ctrl+D in the popup puts clips on the shelf. Texts become quick notes on the way.
 - Items are selected as in a file manager: a click selects one, Ctrl adds or takes away one, and Shift selects all in between. The selected items, or all when none is selected, are dragged out, pasted into the app behind the shelf, copied or removed together. Ctrl+Enter pastes from the keyboard. A double click opens an item.
 - Clear asks before it empties the shelf. Files stay where they are. The arrows, Enter and Esc answer.

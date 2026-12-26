@@ -73,6 +73,7 @@ Drag something to the top bar, go to another app or workspace, and drag it out a
 - Files stay where they are: the shelf only remembers them.
 - Click, Ctrl+click and Shift+click select items as in a file manager. Drag, paste or remove them together.
 - Text you drop becomes a quick note, which the popup finds too.
+- Write a quick note on the shelf, or add what you copied, without dragging anything.
 - Ctrl+D in the popup puts a clip on the shelf.
 
 ## Text from the screen
@@ -204,6 +205,7 @@ You can change them in the settings, which also tell you when another shortcut u
 | Enter | Open |
 | Ctrl+Enter | Paste into the app behind the shelf |
 | Ctrl+C, Ctrl+V | Copy, add from the clipboard |
+| Ctrl+N, then Ctrl+Enter | Write a note, save it |
 | Delete, Ctrl+Shift+Delete | Remove, remove everything after a question |
 | Esc | Close |
 

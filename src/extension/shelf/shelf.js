@@ -18,7 +18,7 @@
 //           {event: 'note', text}, a text to keep as a quick note
 //           {event: 'open-note', id}
 //           {event: 'press'}, the mouse button on an item
-//           {event: 'ask', active}, whether a question waits for an answer
+//           {event: 'keyboard', active}, whether the shelf needs the keyboard now
 //           {event: 'close'}
 
 import Adw from 'gi://Adw?version=1';
@@ -31,14 +31,17 @@ import System from 'system';
 
 import {getNoteId} from '../lib/noteUri.js';
 import {ShelfItems} from './items.js';
+import {NoteEditor} from './noteEditor.js';
 import {Tile} from './tile.js';
 import {TrayShape} from './trayShape.js';
-import {acceptedFormats, addFrom, createProvider} from './transfer.js';
+import {acceptedFormats, addFrom, createProvider, MAX_NOTE_LENGTH} from './transfer.js';
 
 Gio._promisify(Gio.DataInputStream.prototype, 'read_line_async', 'read_line_finish_utf8');
 Gio._promisify(Gio.File.prototype, 'read_async');
 
 const COLUMNS = 6;
+// Password managers mark what must not be kept with this.
+const SECRET_MIME = 'x-kde-passwordManagerHint';
 
 const shelfDir = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
 const extensionDir = GLib.path_get_dirname(shelfDir);
@@ -91,6 +94,8 @@ class Shelf {
         this._clickedTile = null;
         // Where a selection with Shift starts.
         this._anchor = null;
+        // Set while the clipboard waits for the keyboard.
+        this._wantsClipboard = false;
         this._buildWindow();
         this._items.load();
         this._items.onChanged = () => this._sync();
@@ -100,6 +105,8 @@ class Shelf {
     show(color, dark) {
         this.setLook(color, dark);
         this._endQuestion();
+        this._closeEditor();
+        this._wantsClipboard = false;
         this._grid.unselect_all();
         this._anchor = null;
         this._tiles.forEach(tile => tile.refresh());
@@ -166,9 +173,18 @@ class Shelf {
         });
         this._pages.add_child(box);
         this._pages.add_child(this._confirmBox);
+        this._editor = new NoteEditor({
+            _,
+            onSave: () => this._saveNote(),
+            onCancel: () => this._discardNote(),
+        });
+        addShortcuts(this._editor.widget,
+            {'<Control>Return|<Control>KP_Enter': () => this._saveNote()});
+        this._pages.add_child(this._editor.widget);
 
         // Covers the items during a drag, and is all there is on an empty shelf.
         const hint = this._createHint();
+        this._hint = hint;
         this._content = new Gtk.Overlay({child: this._pages, css_classes: ['content']});
         this._content.add_overlay(hint);
         this._content.set_measure_overlay(hint, true);
@@ -196,12 +212,17 @@ class Shelf {
             () => send('clipboard', {active: this._clipboard.local}));
 
         this._window.connect('notify::is-active', () => {
-            if (this._window.is_active && !this._isAsking)
+            if (!this._window.is_active)
+                return;
+            if (this._wantsClipboard)
+                this._readClipboard();
+            else if (!this._isAsking && !this._isWriting)
                 this._focusTile(0);
         });
         addShortcuts(this._window, {
-            'Escape': () => this._isAsking ? this._endQuestion() : send('close'),
-            '<Control>v': () => this._add(this._clipboard),
+            'Escape': () => this._escape(),
+            '<Control>n': () => this._writeNote(),
+            '<Control>v': () => this._isWriting ? this._editor.paste() : this._addClipboard(),
         });
     }
 
@@ -231,7 +252,21 @@ class Shelf {
         });
         closeButton.connect('clicked', () => send('close'));
 
+        const createButton = (icon, tooltip, onClick) => {
+            const button = new Gtk.Button({
+                icon_name: icon,
+                tooltip_text: tooltip,
+                css_classes: ['flat', 'circular'],
+            });
+            button.connect('clicked', onClick);
+            return button;
+        };
+
         const buttons = new Gtk.Box({spacing: 4});
+        buttons.append(createButton('document-new-symbolic', _('New note (Ctrl+N)'),
+            () => this._writeNote()));
+        buttons.append(createButton('edit-paste-symbolic', _('Add from the clipboard (Ctrl+V)'),
+            () => this._addClipboard()));
         buttons.append(this._pasteButton);
         buttons.append(this._clearButton);
         buttons.append(closeButton);
@@ -293,14 +328,80 @@ class Shelf {
             .replace('%d', this._tiles.size);
         this._pages.visible_child = this._confirmBox;
         this._confirmButton.grab_focus();
-        send('ask', {active: true});
+        send('keyboard', {active: true});
     }
 
     _endQuestion() {
         if (!this._isAsking)
             return;
         this._pages.visible_child = this._itemsBox;
-        send('ask', {active: false});
+        send('keyboard', {active: false});
+    }
+
+    get _isWriting() {
+        return this._pages.visible_child === this._editor.widget;
+    }
+
+    _writeNote() {
+        this._endQuestion();
+        this._pages.visible_child = this._editor.widget;
+        this._syncPages();
+        this._editor.focus();
+        send('keyboard', {active: true});
+    }
+
+    _saveNote() {
+        if (this._editor.isBlank)
+            return;
+        if (this._editor.text.length > MAX_NOTE_LENGTH) {
+            this._notify(_('This note is too long'));
+            return;
+        }
+        send('note', {text: this._editor.text});
+        this._discardNote();
+    }
+
+    _discardNote() {
+        this._editor.clear();
+        this._closeEditor();
+    }
+
+    // What was typed is still there the next time.
+    _closeEditor() {
+        if (!this._isWriting)
+            return;
+        this._pages.visible_child = this._itemsBox;
+        this._syncPages();
+        send('keyboard', {active: false});
+    }
+
+    _escape() {
+        if (this._isAsking)
+            this._endQuestion();
+        else if (this._isWriting)
+            this._discardNote();
+        else
+            send('close');
+    }
+
+    // Only the window with the keyboard can read the clipboard.
+    _addClipboard() {
+        // The keyboard is given back afterwards, which a question could not do without.
+        this._endQuestion();
+        this._wantsClipboard = true;
+        if (this._window.is_active)
+            this._readClipboard();
+        else
+            send('keyboard', {active: true});
+    }
+
+    async _readClipboard() {
+        this._wantsClipboard = false;
+        if (this._clipboard.formats.contain_mime_type(SECRET_MIME))
+            this._notify(_('Passwords are not kept here'));
+        else
+            await this._add(this._clipboard);
+        send('keyboard', {active: false});
     }
 
     _createGrid() {
@@ -366,7 +467,19 @@ class Shelf {
             css_classes: ['heading'],
         }));
 
-        const hint = new Gtk.Box({css_classes: ['hint'], can_target: false});
+        const addButton = (label, onClick) => {
+            const button = new Gtk.Button({
+                label,
+                valign: Gtk.Align.CENTER,
+                css_classes: ['pill'],
+            });
+            button.connect('clicked', onClick);
+            box.append(button);
+        };
+        addButton(_('New note'), () => this._writeNote());
+        addButton(_('Paste from clipboard'), () => this._addClipboard());
+
+        const hint = new Gtk.Box({css_classes: ['hint']});
         hint.append(box);
         return hint;
     }
@@ -417,11 +530,20 @@ class Shelf {
         this._grid.max_children_per_line = columns;
         this._grid.min_children_per_line = columns;
         this._syncHeader();
-        this._pages.visible = count > 0;
         if (count === 0)
             this._endQuestion();
-        setCssClass(this._content, 'filled', count > 0);
+        this._syncPages();
         send('count', {count});
+    }
+
+    // The hint is all there is on an empty shelf, and shows over the items during a drag.
+    _syncPages() {
+        const isFilled = this._tiles.size > 0;
+        this._pages.visible = isFilled || this._isWriting;
+        this._hint.visible = !this._isWriting;
+        // Its buttons must not take clicks meant for the items below.
+        this._hint.can_target = !isFilled;
+        setCssClass(this._content, 'filled', isFilled);
     }
 
     _updateNote(tile) {

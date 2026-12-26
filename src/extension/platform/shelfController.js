@@ -366,8 +366,8 @@ export class ShelfController {
         case 'press':
             this._sendModifiers();
             break;
-        case 'ask':
-            this._onAsking(active);
+        case 'keyboard':
+            this._onKeyboardWanted(active);
             break;
         case 'hover':
             this._setHold('pointer', active);
@@ -402,10 +402,10 @@ export class ShelfController {
         });
     }
 
-    // A question can be answered with the keyboard.
-    _onAsking(isAsking) {
-        this._setHold('asking', isAsking);
-        if (isAsking)
+    // To answer a question, write a note or read the clipboard.
+    _onKeyboardWanted(isWanted) {
+        this._setHold('keyboard', isWanted);
+        if (isWanted)
             this._takeFocus();
         else if (!this._holds.has('user'))
             this._returnFocus();
@@ -484,7 +484,7 @@ export class ShelfController {
     }
 
     _takeFocus() {
-        const isOnPurpose = (this._holds.has('user') || this._holds.has('asking')) &&
+        const isOnPurpose = (this._holds.has('user') || this._holds.has('keyboard')) &&
             !this._isDragging;
         if (!isOnPurpose || !this._window || this._window.has_focus())
             return;

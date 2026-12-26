@@ -14,7 +14,7 @@ for (const type of [Gdk.Drop, Gdk.Clipboard]) {
 }
 
 // More would be a document, not a note.
-const MAX_NOTE_LENGTH = 100_000;
+export const MAX_NOTE_LENGTH = 100_000;
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
 // `entries` is [{uri, note}], `note` being the text of a note or null.
