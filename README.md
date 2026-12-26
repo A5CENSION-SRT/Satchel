@@ -76,6 +76,12 @@ Drag something to the top bar, go to another app or workspace, and drag it out a
 - Write a quick note on the shelf, or add what you copied, without dragging anything.
 - Ctrl+D in the popup puts a clip on the shelf.
 
+On an empty shelf, **New note** and **Paste from clipboard** put something there right away:
+
+<img src="docs/images/shelf-empty.png" alt="The empty shelf with the buttons New note and Paste from clipboard" width="812">
+
+<img src="docs/images/shelf-note.png" alt="A quick note being written on the shelf" width="812">
+
 ## Text from the screen
 
 Copy text that you can't select, such as in a picture, a paused video or a scanned document:
